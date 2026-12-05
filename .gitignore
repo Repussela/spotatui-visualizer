@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+*.log
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+*.sqlite
+*.sqlite3
+*.tmp

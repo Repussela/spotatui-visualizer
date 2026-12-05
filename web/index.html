@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Spotatui Visualizer</title>
+    <link rel="icon" href="data:," />
+    <meta name="viz-token" content="__VIZ_TOKEN__" />
+    <link rel="stylesheet" href="/style.css?v=46" />
+  </head>
+  <body>
+    <div class="app" id="app" data-mode="cover">
+      <header class="top">
+        <div class="brand"><span class="brand-dot"></span> SPOTATUI</div>
+        <div class="connection" id="connection">ESPERANDO A SPOTATUI</div>
+        <label class="picker">
+          <span class="visually-hidden">Modo</span>
+          <select id="mode-select" aria-label="Modo del visualizador"></select>
+        </label>
+        <button class="icon-button" id="settings-open" title="Ajustes" aria-label="Ajustes">
+          ⚙
+        </button>
+        <button
+          class="icon-button"
+          id="fullscreen"
+          title="Pantalla completa"
+          aria-label="Pantalla completa"
+        >
+          ⛶
+        </button>
+      </header>
+
+      <main class="stage">
+        <canvas class="minimal-flow" id="minimal-flow" aria-hidden="true"></canvas>
+        <section class="track-panel" id="track-panel">
+          <div class="cover-frame" id="cover-frame">
+            <img class="cover-layer" id="cover-a" alt="" />
+            <img class="cover-layer" id="cover-b" alt="" />
+            <div class="cover-fallback" id="cover-fallback">♫</div>
+          </div>
+          <div class="track-info">
+            <div class="eyebrow">AHORA SUENA</div>
+            <h1 id="title">Conecta con Spotatui</h1>
+            <p id="artists" class="artists">La canción aparecerá aquí</p>
+            <p id="album" class="album"></p>
+            <p id="meta" class="meta"></p>
+          </div>
+        </section>
+
+        <section class="lyrics-panel" id="lyrics-panel" aria-label="Letra">
+          <div class="lyrics-heading">
+            <span>LETRA <em id="lyric-source"></em></span>
+            <span class="lyrics-heading-right">
+              <button class="lyrics-match" id="lyrics-match" type="button" hidden>
+                Otra coincidencia
+              </button>
+              <button class="lyrics-translate" id="lyrics-translate" type="button" hidden>
+                ES
+              </button>
+              <span id="lyric-mode">—</span>
+            </span>
+          </div>
+          <div class="lyrics" id="lyrics">
+            <p class="lyrics-message">Abre Spotatui para empezar</p>
+          </div>
+        </section>
+
+        <section class="stats-panel" id="stats-panel" hidden aria-label="Estadísticas">
+          <header class="stats-head">
+            <h2>Tu música</h2>
+            <div class="stats-head-actions">
+              <div class="stats-periods" id="stats-periods"></div>
+              <button class="recap-button" id="recap-open" type="button">
+                Ver recap
+              </button>
+            </div>
+          </header>
+          <div class="stats-grid" id="stats-grid"></div>
+        </section>
+
+        <section class="stats-panel" id="discover-panel" hidden aria-label="Descubrir">
+          <header class="stats-head">
+            <h2>Descubrir</h2>
+            <div class="stats-head-actions">
+              <div class="stats-periods" id="discover-periods"></div>
+              <button class="recap-button" id="discover-html" type="button">HTML</button>
+              <button class="recap-button" id="discover-json" type="button">JSON</button>
+            </div>
+          </header>
+          <div class="stats-grid" id="discover-grid"></div>
+        </section>
+
+        <section class="player-panel" id="player-panel" hidden aria-label="Reproductor">
+          <header class="player-head">
+            <div>
+              <h2>Reproductor</h2>
+              <p class="player-device" id="player-device">
+                Controla la música sin cambiar el dispositivo donde suena
+              </p>
+            </div>
+            <button class="recap-button" id="player-refresh" type="button">
+              Actualizar cola
+            </button>
+          </header>
+
+          <div class="player-layout">
+            <article class="player-now">
+              <div class="player-cover" id="player-cover">
+                <span id="player-cover-fallback">♫</span>
+              </div>
+              <div class="player-info">
+                <p class="player-eyebrow">
+                  <span id="player-device-name">SONANDO</span>
+                  <span class="player-engine" id="player-engine" hidden></span>
+                </p>
+                <h1 id="player-title">Sin reproducción</h1>
+                <p class="player-artists" id="player-artists"></p>
+                <p class="player-album" id="player-album"></p>
+
+                <div class="player-seek">
+                  <span id="player-elapsed">0:00</span>
+                  <input
+                    id="player-seek"
+                    type="range"
+                    min="0"
+                    max="1000"
+                    step="1"
+                    value="0"
+                    aria-label="Posición de la canción"
+                  />
+                  <span id="player-duration">0:00</span>
+                </div>
+
+                <div class="player-controls">
+                  <button class="player-button" id="player-prev" type="button" aria-label="Anterior">
+                    ⏮
+                  </button>
+                  <button
+                    class="player-button player-toggle"
+                    id="player-toggle"
+                    type="button"
+                    aria-label="Reproducir o pausar"
+                  >
+                    ▶
+                  </button>
+                  <button class="player-button" id="player-next" type="button" aria-label="Siguiente">
+                    ⏭
+                  </button>
+                </div>
+
+                <div class="player-modes">
+                  <button
+                    class="player-mode"
+                    id="player-shuffle"
+                    type="button"
+                    aria-pressed="false"
+                  >
+                    <span aria-hidden="true">⇄</span> Aleatorio
+                  </button>
+                  <button
+                    class="player-mode"
+                    id="player-repeat"
+                    type="button"
+                    aria-pressed="false"
+                  >
+                    <span aria-hidden="true">↻</span>
+                    <span id="player-repeat-label">Repetir</span>
+                  </button>
+                </div>
+
+                <div class="player-volume">
+                  <span>VOL</span>
+                  <input
+                    id="player-volume"
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value="0"
+                    aria-label="Volumen"
+                  />
+                  <output id="player-volume-out">—</output>
+                </div>
+              </div>
+
+              <div class="player-lyrics" id="player-lyrics">
+                <div class="player-lyrics-head">
+                  <span>LETRA</span>
+                  <span class="lyrics-heading-right">
+                    <button class="lyrics-match" id="player-lyrics-match" type="button" hidden>
+                      Coincidencia
+                    </button>
+                    <button class="lyrics-translate" id="player-lyrics-translate" type="button" hidden>
+                      ES
+                    </button>
+                    <span id="player-lyrics-source"></span>
+                  </span>
+                </div>
+                <div class="player-lyrics-lines" id="player-lyrics-lines"></div>
+              </div>
+            </article>
+
+            <article class="player-list-card">
+              <header class="player-list-head">
+                <div class="player-tabs">
+                  <button class="player-tab" id="player-tab-album" type="button" data-tab="album">
+                    Disco actual
+                  </button>
+                  <button class="player-tab" id="player-tab-queue" type="button" data-tab="queue">
+                    Cola
+                  </button>
+                </div>
+                <span class="player-list-meta" id="player-list-meta"></span>
+              </header>
+              <div class="player-list" id="player-list"></div>
+            </article>
+          </div>
+        </section>
+
+        <section class="bilingual-panel" id="bilingual-panel" hidden aria-label="Letra bilingüe">
+          <header class="bilingual-head">
+            <div>
+              <h2>Letra bilingüe</h2>
+              <p class="bilingual-subtitle">
+                <span id="bilingual-source">—</span>
+                <span>·</span>
+                <span id="bilingual-target-label">ESPAÑOL</span>
+              </p>
+            </div>
+            <div class="bilingual-actions">
+              <button class="lyrics-match" id="bilingual-match" type="button" hidden>
+                Coincidencia
+              </button>
+              <select id="bilingual-target" aria-label="Idioma de traducción">
+                <option value="es">Español</option>
+                <option value="en">English</option>
+                <option value="fr">Français</option>
+                <option value="de">Deutsch</option>
+                <option value="it">Italiano</option>
+                <option value="pt">Português</option>
+                <option value="ja">日本語</option>
+                <option value="ko">한국어</option>
+                <option value="ru">Русский</option>
+                <option value="zh">中文</option>
+              </select>
+              <button class="recap-button" id="bilingual-retry" type="button">
+                Traducir
+              </button>
+            </div>
+          </header>
+          <div class="bilingual-columns" aria-hidden="true">
+            <span>ORIGINAL</span>
+            <span>TRADUCCIÓN</span>
+          </div>
+          <p class="bilingual-status" id="bilingual-status"></p>
+          <div class="bilingual-lines" id="bilingual-lines"></div>
+        </section>
+      </main>
+
+      <footer class="bottom">
+        <div class="spectrum" id="spectrum" aria-hidden="true"></div>
+        <div class="timeline">
+          <span id="elapsed">0:00</span>
+          <div class="progress-track">
+            <div class="progress-glow" id="progress-glow"></div>
+            <div class="progress" id="progress"></div>
+          </div>
+          <span id="duration">0:00</span>
+        </div>
+      </footer>
+    </div>
+
+    <div class="recap" id="recap" hidden>
+      <div class="recap-card" role="dialog" aria-modal="true" aria-label="Recap">
+        <header class="recap-head">
+          <h2>Tu recap</h2>
+          <div class="recap-actions">
+            <button class="recap-button" id="recap-html" type="button">HTML</button>
+            <button class="recap-button" id="recap-json" type="button">JSON</button>
+            <button class="icon-button" id="recap-close" aria-label="Cerrar recap">✕</button>
+          </div>
+        </header>
+        <div class="recap-body" id="recap-body"></div>
+      </div>
+    </div>
+
+    <div class="settings" id="settings" hidden>
+      <div class="settings-card" role="dialog" aria-modal="true" aria-label="Ajustes">
+        <header class="settings-head">
+          <h2>Ajustes</h2>
+          <button class="icon-button" id="settings-close" aria-label="Cerrar ajustes">
+            ✕
+          </button>
+        </header>
+
+        <fieldset class="settings-group">
+          <legend>Modo</legend>
+          <div class="mode-grid" id="mode-grid"></div>
+        </fieldset>
+
+        <label class="settings-row">
+          <span>Líneas de letra</span>
+          <input id="lyric-lines" type="range" min="3" max="14" step="1" />
+          <output id="lyric-lines-out" for="lyric-lines"></output>
+        </label>
+
+        <label class="settings-row">
+          <span>Desfase de letra</span>
+          <input id="lyric-offset" type="range" min="-2000" max="2000" step="50" />
+          <output id="lyric-offset-out" for="lyric-offset"></output>
+        </label>
+
+        <label class="settings-row">
+          <span>Intensidad</span>
+          <input id="intensity" type="range" min="0" max="100" step="5" />
+          <output id="intensity-out" for="intensity"></output>
+        </label>
+
+        <label class="settings-row settings-toggle">
+          <span>Efectos visuales</span>
+          <input id="effects" type="checkbox" />
+        </label>
+
+        <label class="settings-row settings-toggle">
+          <span>Seguir el tempo (BPM)</span>
+          <input id="tempo" type="checkbox" />
+        </label>
+
+        <label class="settings-row settings-toggle">
+          <span>Mostrar letra</span>
+          <input id="show-lyrics" type="checkbox" />
+        </label>
+
+        <label class="settings-row settings-toggle">
+          <span>Buscar letras externas</span>
+          <input id="external-lyrics" type="checkbox" />
+        </label>
+
+        <label class="settings-row">
+          <span>Fuente de letra</span>
+          <select id="lyrics-source" aria-label="Fuente de letra">
+            <option value="auto">Automática</option>
+            <option value="lrclib">LRCLIB · con tiempos</option>
+            <option value="netease">NetEase · con tiempos</option>
+            <option value="genius">Genius · texto</option>
+            <option value="lyrics.ovh">Lyrics.ovh · texto</option>
+          </select>
+        </label>
+
+        <label class="settings-row">
+          <span>Traducir letra a</span>
+          <select id="translate-target" aria-label="Idioma de traducción">
+            <option value="es">Español</option>
+            <option value="en">English</option>
+            <option value="fr">Français</option>
+            <option value="de">Deutsch</option>
+            <option value="it">Italiano</option>
+            <option value="pt">Português</option>
+            <option value="ja">日本語</option>
+            <option value="ko">한국어</option>
+            <option value="ru">Русский</option>
+            <option value="zh">中文</option>
+          </select>
+        </label>
+
+        <p class="settings-hint">
+          Atajos: <kbd>1</kbd>–<kbd>9</kbd> modos · <kbd>[</kbd>/<kbd>]</kbd> desfase ·
+          <kbd>L</kbd> letra · <kbd>P</kbd> reproductor · <kbd>S</kbd> ajustes ·
+          <kbd>F</kbd> pantalla completa
+        </p>
+        <p class="settings-note">
+          Los efectos siguen la letra, el progreso y los colores de la portada.
+          La letra se resalta por palabra cuando hay tiempos por sílaba.
+        </p>
+        <p class="settings-build">Versión <span id="build">—</span></p>
+      </div>
+    </div>
+
+    <script src="/app.js?v=56"></script>
+  </body>
+</html>

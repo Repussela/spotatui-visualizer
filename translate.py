@@ -1,0 +1,147 @@
+"""User-initiated lyric translation.
+
+The translation button sends the current lyric lines to Google's public
+translation endpoint (the unofficial `translate_a/single` endpoint, same as the
+browser widget). It is never automatic. Line order is preserved by translating
+batches joined with newlines and falling back to one request per line if the
+provider changes the number of lines.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import threading
+import urllib.parse
+from typing import Any
+
+import netguard
+
+ALLOWED_TARGETS = {
+    "es": "Español",
+    "en": "English",
+    "fr": "Français",
+    "de": "Deutsch",
+    "it": "Italiano",
+    "pt": "Português",
+    "ja": "日本語",
+    "ko": "한국어",
+    "ru": "Русский",
+    "zh": "中文",
+}
+MAX_LINES = 600
+MAX_LINE_CHARS = 500
+BATCH_LINES = 20
+TIMEOUT = 10.0
+
+LOCK = threading.Lock()
+MEMORY: dict[tuple[str, str], str] = {}
+
+
+def _fetch(text: str, target: str) -> str | None:
+    query = urllib.parse.urlencode(
+        {"client": "gtx", "sl": "auto", "tl": target, "dt": "t", "q": text}
+    )
+    fetched = netguard.fetch(
+        "https://translate.googleapis.com/translate_a/single?" + query,
+        timeout=TIMEOUT,
+        headers={
+            "User-Agent": (
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/122.0 Safari/537.36"
+            )
+        },
+        max_bytes=2 * 1024 * 1024,
+    )
+    if fetched is None:
+        return None
+    try:
+        payload = json.loads(fetched[0])
+        segments = payload[0]
+    except (ValueError, IndexError, TypeError):
+        return None
+    parts: list[str] = []
+    for segment in segments if isinstance(segments, list) else []:
+        if isinstance(segment, list) and segment and isinstance(segment[0], str):
+            parts.append(segment[0])
+    result = html.unescape("".join(parts)).strip()
+    return result or None
+
+
+def _cached(text: str, target: str) -> str | None:
+    with LOCK:
+        return MEMORY.get((target, text))
+
+
+def _remember(text: str, target: str, value: str) -> None:
+    with LOCK:
+        if len(MEMORY) > 3000:
+            for key in list(MEMORY)[:500]:
+                MEMORY.pop(key, None)
+        MEMORY[(target, text)] = value
+
+
+def _translate_batch(texts: list[str], target: str) -> list[str] | None:
+    missing: list[int] = []
+    values: list[str | None] = [None] * len(texts)
+    for index, text in enumerate(texts):
+        cached = _cached(text, target)
+        if cached is not None:
+            values[index] = cached
+        else:
+            missing.append(index)
+    if not missing:
+        return [value or "" for value in values]
+
+    joined = "\n".join(texts[index] for index in missing)
+    translated = _fetch(joined, target)
+    if translated is None:
+        return None
+    parts = translated.split("\n")
+    while parts and parts[-1] == "":
+        parts.pop()
+    if len(parts) != len(missing):
+        # The provider changed line boundaries. Translate one line at a time so
+        # the timing of every original line is preserved.
+        parts = []
+        for index in missing:
+            one = _fetch(texts[index], target)
+            if one is None:
+                return None
+            parts.append(one.replace("\n", " ").strip())
+    for index, value in zip(missing, parts):
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        values[index] = cleaned
+        _remember(texts[index], target, cleaned)
+    return [value or "" for value in values]
+
+
+def translate_lines(lines: Any, target: str) -> list[str] | None:
+    if target not in ALLOWED_TARGETS or not isinstance(lines, list):
+        return None
+    if len(lines) == 0 or len(lines) > MAX_LINES:
+        return None
+    cleaned = []
+    for line in lines:
+        if not isinstance(line, str):
+            return None
+        cleaned.append(line[:MAX_LINE_CHARS])
+    source = cleaned
+
+    # Keep empty lines and instrumental markers untouched.
+    indexes = [
+        index
+        for index, text in enumerate(source)
+        if text.strip() and text.strip() != "♪"
+    ]
+    result = list(source)
+    for start in range(0, len(indexes), BATCH_LINES):
+        batch = indexes[start : start + BATCH_LINES]
+        translated = _translate_batch([source[index] for index in batch], target)
+        if translated is None or len(translated) != len(batch):
+            return None
+        for index, value in zip(batch, translated):
+            result[index] = value
+    return result

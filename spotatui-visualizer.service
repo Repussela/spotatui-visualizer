@@ -1,0 +1,27 @@
+# Plantilla de unidad systemd de usuario para el puente del visualizer.
+#
+# install.sh reescribe las lineas WorkingDirectory=, ExecStart= y Documentation=
+# con la ruta absoluta del proyecto donde se ejecute. La ruta de abajo solo
+# corresponde a este checkout; si instalas la unidad a mano, ajusta esas lineas.
+#
+# Instalacion manual:
+#   mkdir -p ~/.config/systemd/user
+#   cp spotatui-visualizer.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now spotatui-visualizer.service
+
+[Unit]
+Description=Spotatui Visualizer local bridge
+Documentation=file:///home/wik/Documents/Proyecto%%20predeterminado/spotatui-visualizer/docs/PACKAGING.md
+
+[Service]
+Type=simple
+WorkingDirectory=/home/wik/Documents/Proyecto predeterminado/spotatui-visualizer
+ExecStart=/usr/bin/python3 "/home/wik/Documents/Proyecto predeterminado/spotatui-visualizer/server.py" --port 47621
+Environment=PYTHONUNBUFFERED=1
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
