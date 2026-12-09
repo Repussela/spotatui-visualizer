@@ -1,6 +1,6 @@
 # Protocolo — plugin, página y servidor
 
-Contrato de la versión `0.14.0`. Describe lo que el código acepta hoy, incluido
+Contrato de la versión `0.15.0`. Describe lo que el código acepta hoy, incluido
 el token local, la configuración y las estadísticas.
 
 ## Alcance, transporte y autenticación
@@ -25,7 +25,7 @@ el token local, la configuración y las estadísticas.
   mismo origen.
 - **Escritor esperado:** un único plugin. El servidor no identifica clientes.
 
-No confundir `bridge_version = 1` (protocolo del plugin) con `version: "0.14.0"`
+No confundir `bridge_version = 1` (protocolo del plugin) con `version: "0.15.0"`
 (versión de la aplicación) ni con `version: 2` del análisis.
 
 ## POST /api/state
@@ -568,6 +568,31 @@ o `{"available":false}`. `lines` debe ser un array no vacío de hasta 600 string
 de 500 caracteres; `target` debe ser uno de los idiomas admitidos. Un cuerpo
 inválido → `400`.
 
+## GET /api/graph
+
+Requiere token. Devuelve el grafo local para el modo Mapa.
+
+| Parámetro | Valores | Por defecto |
+|---|---|---|
+| `period` | `7d`, `30d`, `month`, `year`, `all` | `30d` |
+
+```json
+{
+  "period": "30d",
+  "nodes": [
+    {"id": "artist:diego 900", "type": "artist", "label": "Diego 900", "plays": 316, "ms": 1}
+  ],
+  "edges": [
+    {"source": "artist:diego 900", "target": "track:…", "kind": "track", "weight": 15}
+  ]
+}
+```
+
+Los nodos son artistas, álbumes, pistas y contextos con los mejores datos del
+periodo. Las aristas son relaciones ya guardadas en SQLite (artista–pista,
+artista–álbum, artistas que suenan juntos y contexto–artista). Periodo
+desconocido → `400`.
+
 ## GET /api/insights
 
 Requiere token. Insights y recomendaciones locales sobre el histograma de
@@ -719,10 +744,10 @@ Son públicos y sirven para diagnóstico.
 
 ```json
 // /api/health
-{ "ok": true, "uptime_s": 12.3, "version": "0.14.0" }
+{ "ok": true, "uptime_s": 12.3, "version": "0.15.0" }
 
 // /api/version
-{ "version": "0.14.0", "bridge_version": 1, "token_required": true }
+{ "version": "0.15.0", "bridge_version": 1, "token_required": true }
 ```
 
 `uptime_s` se redondea a un decimal. `/api/version` no negocia versiones: solo

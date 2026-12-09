@@ -28,6 +28,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import analysis
 import art
 import export
+import graph
 import history_import
 import insights
 import lyrics
@@ -38,7 +39,7 @@ import spotatui_info
 import stats
 import translate
 
-VERSION = "0.14.0"
+VERSION = "0.15.0"
 BRIDGE_VERSION = 1
 
 ROOT = Path(__file__).resolve().parent
@@ -553,6 +554,22 @@ class Handler(BaseHTTPRequestHandler):
                     "recommendations": recommendations,
                 },
             )
+            return
+        if path == "/api/graph":
+            period = parse_qs(parsed.query).get("period", ["30d"])[0]
+            if period not in stats.PERIODS:
+                _json_response(self, 400, {"error": "unsupported period"})
+                return
+            try:
+                with STATS_LOCK:
+                    stats.refresh()
+                    names = read_context_names()
+                    images = read_context_images()
+                payload = graph.build(period, names=names, images=images)
+            except Exception as error:
+                _json_response(self, 500, {"error": str(error)})
+                return
+            _json_response(self, 200, payload)
             return
         if path == "/api/insights/related":
             period = parse_qs(parsed.query).get("period", ["30d"])[0]

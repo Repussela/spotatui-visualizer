@@ -988,14 +988,16 @@ h1 {
 .app[data-mode="stats"],
 .app[data-mode="discover"],
 .app[data-mode="player"],
-.app[data-mode="bilingual"] {
+.app[data-mode="bilingual"],
+.app[data-mode="graph"] {
   grid-template-rows: 34px minmax(0, 1fr);
 }
 
 .app[data-mode="stats"] .stage,
 .app[data-mode="discover"] .stage,
 .app[data-mode="player"] .stage,
-.app[data-mode="bilingual"] .stage {
+.app[data-mode="bilingual"] .stage,
+.app[data-mode="graph"] .stage {
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -1010,7 +1012,10 @@ h1 {
 .app[data-mode="player"] .bottom,
 .app[data-mode="bilingual"] .track-panel,
 .app[data-mode="bilingual"] .lyrics-panel,
-.app[data-mode="bilingual"] .bottom {
+.app[data-mode="bilingual"] .bottom,
+.app[data-mode="graph"] .track-panel,
+.app[data-mode="graph"] .lyrics-panel,
+.app[data-mode="graph"] .bottom {
   display: none;
 }
 
@@ -2045,6 +2050,199 @@ h1 {
 @media (max-width: 620px) {
   .import-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------- Interactive music map ---------- */
+
+.graph-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.graph-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.graph-head h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  letter-spacing: -0.02em;
+}
+
+.graph-subtitle {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.graph-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 14px;
+  background:
+    radial-gradient(circle at 50% 50%, rgb(255 255 255 / 3%), transparent 60%),
+    rgb(12 16 20 / 72%);
+}
+
+#graph-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+#graph-canvas:active {
+  cursor: grabbing;
+}
+
+.graph-detail {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: min(250px, 42%);
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 13px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 12px;
+  background: rgb(10 14 18 / 88%);
+  backdrop-filter: blur(8px);
+  scrollbar-width: thin;
+}
+
+.graph-detail-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.graph-detail h3 {
+  margin: 0;
+  overflow: hidden;
+  font-size: 1rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.graph-detail-sub {
+  margin: 3px 0 0;
+  color: var(--accent);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.graph-detail-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.graph-detail-fact {
+  padding: 4px 7px;
+  border-radius: 7px;
+  background: rgb(255 255 255 / 5%);
+  color: var(--muted);
+  font-size: 0.68rem;
+}
+
+.graph-detail h4 {
+  margin: 12px 0 6px;
+  color: var(--muted);
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.graph-neighbors {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.graph-neighbor {
+  overflow: hidden;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 4%);
+  color: #e2e8ee;
+  font-size: 0.7rem;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.graph-neighbor:hover {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+.graph-detail img {
+  width: 100%;
+  aspect-ratio: 1;
+  margin-bottom: 8px;
+  border-radius: 9px;
+  object-fit: cover;
+  background: #161c21;
+}
+
+.graph-tip {
+  position: absolute;
+  z-index: 3;
+  padding: 5px 8px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 7px;
+  background: rgb(8 11 14 / 92%);
+  color: #eef3f7;
+  font-size: 0.68rem;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 10px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 0.66rem;
+}
+
+.graph-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.graph-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.graph-dot.album { background: var(--accent-2); }
+.graph-dot.track { background: #c7d0d8; }
+.graph-dot.context { background: #b493ff; }
+
+@media (max-width: 720px) {
+  .graph-detail {
+    width: min(190px, 46%);
+    padding: 10px;
   }
 }
 

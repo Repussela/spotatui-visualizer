@@ -67,6 +67,13 @@ const bilingualTargetSelect = $("#bilingual-target");
 const bilingualStatus = $("#bilingual-status");
 const bilingualRetry = $("#bilingual-retry");
 const bilingualMatch = $("#bilingual-match");
+const graphPanel = $("#graph-panel");
+const graphBody = $("#graph-body");
+const graphCanvas = $("#graph-canvas");
+const graphDetail = $("#graph-detail");
+const graphPeriods = $("#graph-periods");
+const graphSubtitle = $("#graph-subtitle");
+const graphTip = $("#graph-tip");
 const spectrum = $("#spectrum");
 const minimalFlow = $("#minimal-flow");
 const progress = $("#progress");
@@ -123,7 +130,7 @@ const TRANSLATE_NAMES = {
 };
 
 const STORAGE_KEY = "spotatui-visualizer:config";
-const BUILD = "0.14.0 · importación de historial y recomendaciones explicadas";
+const BUILD = "0.15.0 · mapa musical interactivo";
 const TOKEN = document.querySelector('meta[name="viz-token"]')?.content || "";
 
 /** Every API call carries the local token; without it the server answers 401. */
@@ -159,6 +166,11 @@ const MODES = [
     id: "bilingual",
     label: "Traducción",
     hint: "Letra original y traducida, línea a línea",
+  },
+  {
+    id: "graph",
+    label: "Mapa",
+    hint: "Artistas, discos, pistas y listas conectados",
   },
 ];
 
@@ -438,6 +450,7 @@ function applyPalette(palette) {
     root.setProperty(`--ambient-${index + 1}`, colour);
   });
   refreshFlowPalette();
+  refreshGraphColors();
   redrawTasteMaps();
 }
 
@@ -1170,6 +1183,26 @@ const STATS_PERIODS = [
   ["all", "Todo"],
 ];
 let statsPeriod = "30d";
+let graphPeriod = "30d";
+let graphLoadedAt = 0;
+let graphBusy = false;
+let graphNodes = [];
+let graphEdges = [];
+let graphSelected = null;
+let graphHover = null;
+let graphTransform = { x: 0, y: 0, scale: 1 };
+let graphWidth = 0;
+let graphHeight = 0;
+let graphDragging = null;
+let graphPanning = null;
+let graphPointerStart = null;
+let graphMoved = false;
+let graphColors = {
+  artist: "#56e39a",
+  album: "#9df4bd",
+  track: "#c7d0d8",
+  context: "#b493ff",
+};
 let statsLoadedAt = 0;
 let statsBusy = false;
 
@@ -2101,6 +2134,450 @@ importDrop?.addEventListener("drop", (event) => {
   if (files.length) uploadImportFiles(files);
 });
 
+/* ---------- Interactive music map ---------- */
+
+const graphCtx = graphCanvas.getContext("2d");
+let graphDpr = 1;
+
+const graphTypeLabels = {
+  artist: "Artista",
+  album: "Álbum",
+  track: "Pista",
+  context: "Lista / contexto",
+};
+
+function graphHash(value) {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function refreshGraphColors() {
+  const styles = getComputedStyle(document.documentElement);
+  const accent = styles.getPropertyValue("--accent").trim() || "#56e39a";
+  const accent2 = styles.getPropertyValue("--accent-2").trim() || "#9df4bd";
+  graphColors = {
+    artist: accent,
+    album: accent2,
+    track: "#c7d0d8",
+    context: hueShift(accent, 205, 82, 70),
+  };
+  for (const node of graphNodes) node.color = graphColors[node.type] || graphColors.track;
+}
+
+function syncGraphPeriods() {
+  for (const button of graphPeriods.querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.period === graphPeriod));
+  }
+}
+
+function buildGraphPeriods() {
+  for (const [id, label] of STATS_PERIODS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.period = id;
+    button.textContent = label;
+    button.addEventListener("click", () => {
+      graphPeriod = id;
+      graphLoadedAt = 0;
+      graphTransform = { x: 0, y: 0, scale: 1 };
+      syncGraphPeriods();
+      loadGraph(true);
+    });
+    graphPeriods.append(button);
+  }
+  syncGraphPeriods();
+}
+
+function resizeGraph() {
+  if (!graphCanvas || !graphBody) return;
+  const rect = graphBody.getBoundingClientRect();
+  if (rect.width < 2 || rect.height < 2) return;
+  graphDpr = Math.min(2, window.devicePixelRatio || 1);
+  graphWidth = Math.round(rect.width);
+  graphHeight = Math.round(rect.height);
+  graphCanvas.width = Math.round(graphWidth * graphDpr);
+  graphCanvas.height = Math.round(graphHeight * graphDpr);
+  graphCtx.setTransform(graphDpr, 0, 0, graphDpr, 0, 0);
+}
+
+function graphNodeRadius(node) {
+  const base = node.type === "artist" ? 7 : node.type === "context" ? 6 : 5;
+  return Math.max(5, Math.min(18, base + Math.sqrt(Math.max(1, node.plays)) * 0.8));
+}
+
+function setupGraph(data) {
+  resizeGraph();
+  const previous = new Map(graphNodes.map((node) => [node.id, node]));
+  graphNodes = (data.nodes || []).map((node, index) => {
+    const old = previous.get(node.id);
+    const angle = ((graphHash(node.id) % 360) * Math.PI) / 180;
+    const ring = Math.min(graphWidth, graphHeight) * (0.16 + (index % 5) * 0.025);
+    return {
+      ...node,
+      x: old ? old.x : Math.cos(angle) * ring,
+      y: old ? old.y : Math.sin(angle) * ring,
+      vx: 0,
+      vy: 0,
+      radius: graphNodeRadius(node),
+      color: graphColors[node.type] || graphColors.track,
+    };
+  });
+  const byId = new Map(graphNodes.map((node) => [node.id, node]));
+  graphEdges = (data.edges || [])
+    .map((edge) => ({ ...edge, sourceNode: byId.get(edge.source), targetNode: byId.get(edge.target) }))
+    .filter((edge) => edge.sourceNode && edge.targetNode);
+  graphSelected = graphNodes.some((node) => node.id === graphSelected) ? graphSelected : null;
+  graphHover = null;
+  const labels = Object.fromEntries(STATS_PERIODS);
+  graphSubtitle.textContent = `${graphNodes.length} nodos · ${graphEdges.length} relaciones · ${labels[graphPeriod] || graphPeriod}`;
+  renderGraphDetail();
+}
+
+async function loadGraph(force = false) {
+  if (graphBusy) return;
+  if (!force && Date.now() - graphLoadedAt < 15000) return;
+  graphBusy = true;
+  try {
+    const response = await api(`/api/graph?period=${encodeURIComponent(graphPeriod)}`);
+    if (!response.ok) {
+      graphSubtitle.textContent = "No se pudo cargar el mapa";
+      return;
+    }
+    graphLoadedAt = Date.now();
+    setupGraph(await response.json());
+  } catch {
+    graphSubtitle.textContent = "No se pudo cargar el mapa";
+  } finally {
+    graphBusy = false;
+  }
+}
+
+function graphToWorld(clientX, clientY) {
+  const rect = graphCanvas.getBoundingClientRect();
+  const x = clientX - rect.left;
+  const y = clientY - rect.top;
+  return {
+    x: (x - graphWidth / 2 - graphTransform.x) / graphTransform.scale,
+    y: (y - graphHeight / 2 - graphTransform.y) / graphTransform.scale,
+    screenX: x,
+    screenY: y,
+  };
+}
+
+function graphNodeAt(position) {
+  for (let index = graphNodes.length - 1; index >= 0; index -= 1) {
+    const node = graphNodes[index];
+    const dx = node.x - position.x;
+    const dy = node.y - position.y;
+    if (dx * dx + dy * dy <= (node.radius + 5) ** 2) return node;
+  }
+  return null;
+}
+
+function graphNeighbors(node) {
+  if (!node) return [];
+  const neighbors = [];
+  for (const edge of graphEdges) {
+    if (edge.source === node.id || edge.target === node.id) {
+      const other = edge.source === node.id ? edge.targetNode : edge.sourceNode;
+      if (!neighbors.some((item) => item.id === other.id)) neighbors.push(other);
+    }
+  }
+  return neighbors.sort((a, b) => (b.plays || 0) - (a.plays || 0));
+}
+
+function graphImage(node) {
+  if (!node) return "";
+  if (node.image_url) return node.image_url;
+  if (node.type === "artist") return artUrl("artist", node.label);
+  if (node.type === "album") return artUrl("album", node.label, (node.artists || [])[0] || "");
+  if (node.type === "track") return artUrl("track", node.label, (node.artists || [])[0] || "");
+  return artUrl("album", node.label);
+}
+
+function renderGraphDetail() {
+  graphDetail.textContent = "";
+  const node = graphNodes.find((item) => item.id === graphSelected) || null;
+  if (!node) {
+    const note = document.createElement("p");
+    note.className = "graph-detail-empty";
+    note.textContent =
+      "Selecciona un nodo para ver sus datos y relaciones. Arrastra para mover, rueda para acercar y arrastra el fondo para desplazarte.";
+    graphDetail.append(note);
+    const legend = document.createElement("div");
+    legend.className = "graph-legend";
+    for (const [type, label] of [
+      ["artist", "Artistas"],
+      ["album", "Álbumes"],
+      ["track", "Pistas"],
+      ["context", "Listas"],
+    ]) {
+      const item = document.createElement("span");
+      const dot = document.createElement("i");
+      dot.className = `graph-dot ${type}`;
+      item.append(dot, document.createTextNode(label));
+      legend.append(item);
+    }
+    graphDetail.append(legend);
+    return;
+  }
+
+  const image = document.createElement("img");
+  image.src = graphImage(node);
+  image.alt = "";
+  image.referrerPolicy = "no-referrer";
+  image.addEventListener("error", () => image.remove());
+  graphDetail.append(image);
+
+  const title = document.createElement("h3");
+  title.textContent = node.label;
+  const sub = document.createElement("p");
+  sub.className = "graph-detail-sub";
+  sub.textContent = graphTypeLabels[node.type] || node.type;
+  graphDetail.append(title, sub);
+
+  const facts = document.createElement("div");
+  facts.className = "graph-detail-facts";
+  const fact = (text) => {
+    const span = document.createElement("span");
+    span.className = "graph-detail-fact";
+    span.textContent = text;
+    facts.append(span);
+  };
+  fact(`${node.plays || 0} reproducciones`);
+  if (node.ms) fact(formatDuration(node.ms));
+  if (node.artists && node.artists.length) fact(node.artists.join(" · "));
+  graphDetail.append(facts);
+
+  const neighbors = graphNeighbors(node);
+  const heading = document.createElement("h4");
+  heading.textContent = `Relaciones (${neighbors.length})`;
+  graphDetail.append(heading);
+  if (neighbors.length === 0) {
+    const note = document.createElement("p");
+    note.className = "graph-detail-empty";
+    note.textContent = "Sin relaciones visibles en este periodo.";
+    graphDetail.append(note);
+  } else {
+    const list = document.createElement("div");
+    list.className = "graph-neighbors";
+    for (const neighbor of neighbors.slice(0, 12)) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "graph-neighbor";
+      button.textContent = `${neighbor.label} · ${graphTypeLabels[neighbor.type] || neighbor.type}`;
+      button.title = `${neighbor.label} (${neighbor.plays || 0} reproducciones)`;
+      button.addEventListener("click", () => selectGraphNode(neighbor));
+      list.append(button);
+    }
+    graphDetail.append(list);
+  }
+}
+
+function selectGraphNode(node) {
+  graphSelected = node ? node.id : null;
+  renderGraphDetail();
+}
+
+function graphStep(dt) {
+  const step = Math.min(0.05, Math.max(0.001, dt)) * 60;
+  for (let index = 0; index < graphNodes.length; index += 1) {
+    const left = graphNodes[index];
+    for (let otherIndex = index + 1; otherIndex < graphNodes.length; otherIndex += 1) {
+      const right = graphNodes[otherIndex];
+      const dx = right.x - left.x;
+      const dy = right.y - left.y;
+      const distance2 = dx * dx + dy * dy;
+      if (distance2 < 1) continue;
+      const distance = Math.sqrt(distance2);
+      const force = Math.min(0.8, 1100 / distance2);
+      const nx = (dx / distance) * force;
+      const ny = (dy / distance) * force;
+      left.vx -= nx;
+      left.vy -= ny;
+      right.vx += nx;
+      right.vy += ny;
+    }
+  }
+  for (const edge of graphEdges) {
+    const left = edge.sourceNode;
+    const right = edge.targetNode;
+    const dx = right.x - left.x;
+    const dy = right.y - left.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    const target = 92;
+    const force = ((distance - target) * 0.0045 * Math.min(2.5, 1 + edge.weight * 0.08)) / distance;
+    const fx = dx * force;
+    const fy = dy * force;
+    left.vx += fx;
+    left.vy += fy;
+    right.vx -= fx;
+    right.vy -= fy;
+  }
+  for (const node of graphNodes) {
+    node.vx -= node.x * 0.0009 * step;
+    node.vy -= node.y * 0.0009 * step;
+    node.vx *= 0.9;
+    node.vy *= 0.9;
+    node.x += node.vx * step;
+    node.y += node.vy * step;
+    const limitX = Math.max(120, (graphWidth / graphTransform.scale) * 0.44);
+    const limitY = Math.max(100, (graphHeight / graphTransform.scale) * 0.42);
+    node.x = Math.max(-limitX, Math.min(limitX, node.x));
+    node.y = Math.max(-limitY, Math.min(limitY, node.y));
+  }
+}
+
+function graphDraw() {
+  if (graphWidth < 2 || graphHeight < 2) return;
+  const context = graphCtx;
+  context.setTransform(graphDpr, 0, 0, graphDpr, 0, 0);
+  context.clearRect(0, 0, graphWidth, graphHeight);
+  context.save();
+  context.translate(graphWidth / 2 + graphTransform.x, graphHeight / 2 + graphTransform.y);
+  context.scale(graphTransform.scale, graphTransform.scale);
+  const scale = graphTransform.scale;
+  const hoverNeighbors = graphHover
+    ? new Set(graphNeighbors(graphHover).map((node) => node.id))
+    : new Set();
+
+  context.lineCap = "round";
+  for (const edge of graphEdges) {
+    const active = graphHover && (edge.source === graphHover.id || edge.target === graphHover.id);
+    const base =
+      edge.kind === "context" || edge.kind === "together"
+        ? graphColors.artist
+        : edge.kind === "album"
+          ? graphColors.album
+          : "#aab5bf";
+    context.globalAlpha = active ? 0.6 : 0.16;
+    context.strokeStyle = base;
+    context.lineWidth = Math.max(0.6, Math.min(2.4, 0.7 + edge.weight * 0.08)) / scale;
+    context.beginPath();
+    context.moveTo(edge.sourceNode.x, edge.sourceNode.y);
+    context.lineTo(edge.targetNode.x, edge.targetNode.y);
+    context.stroke();
+  }
+
+  for (const node of graphNodes) {
+    const selected = node.id === graphSelected;
+    const hovered = node.id === graphHover?.id;
+    const dim = graphHover && !hovered && !hoverNeighbors.has(node.id);
+    context.globalAlpha = dim ? 0.4 : 1;
+    context.fillStyle = node.color;
+    context.beginPath();
+    context.arc(node.x, node.y, node.radius, 0, Math.PI * 2);
+    context.fill();
+    context.globalAlpha = selected || hovered ? 1 : 0.75;
+    context.strokeStyle = selected ? "#ffffff" : node.color;
+    context.lineWidth = (selected ? 2.2 : 1) / scale;
+    context.stroke();
+
+    const showLabel =
+        selected || hovered || graphWidth >= 900 || (node.plays || 0) >= 8;
+    if (scale > 0.58 && showLabel) {
+      context.globalAlpha = dim ? 0.24 : 0.92;
+      context.fillStyle = "#e7edf3";
+      context.font = `600 ${11 / scale}px Inter, system-ui, sans-serif`;
+      context.textAlign = "center";
+      const label = node.label.length > 20 ? `${node.label.slice(0, 19)}…` : node.label;
+      context.fillText(label, node.x, node.y - node.radius - 5 / scale);
+    }
+  }
+  context.globalAlpha = 1;
+  context.restore();
+}
+
+function graphLoop(dt) {
+  if (config.mode !== "graph" || graphPanel.hidden) return;
+  if (graphNodes.length === 0) {
+    graphDraw();
+    return;
+  }
+  graphStep(dt);
+  graphDraw();
+}
+
+graphCanvas.addEventListener("pointerdown", (event) => {
+  const position = graphToWorld(event.clientX, event.clientY);
+  const node = graphNodeAt(position);
+  graphPointerStart = position;
+  graphMoved = false;
+  if (node) {
+    graphDragging = node;
+    selectGraphNode(node);
+  } else {
+    graphPanning = { ...graphTransform };
+  }
+  graphCanvas.setPointerCapture?.(event.pointerId);
+});
+
+graphCanvas.addEventListener("pointermove", (event) => {
+  const position = graphToWorld(event.clientX, event.clientY);
+  if (graphDragging) {
+    graphDragging.x = position.x;
+    graphDragging.y = position.y;
+    graphDragging.vx = 0;
+    graphDragging.vy = 0;
+    graphMoved = true;
+    return;
+  }
+  if (graphPanning) {
+    graphTransform.x = graphPanning.x + (position.screenX - (graphPointerStart?.screenX || position.screenX));
+    graphTransform.y = graphPanning.y + (position.screenY - (graphPointerStart?.screenY || position.screenY));
+    graphMoved = true;
+    return;
+  }
+  const node = graphNodeAt(position);
+  graphHover = node;
+  if (node) {
+    graphTip.hidden = false;
+    graphTip.textContent = `${node.label} · ${node.plays || 0} reproducciones`;
+    graphTip.style.left = `${position.screenX + 12}px`;
+    graphTip.style.top = `${position.screenY + 12}px`;
+  } else {
+    graphTip.hidden = true;
+  }
+});
+
+function endGraphPointer(event) {
+  if (!graphMoved && !graphDragging) {
+    const node = graphNodeAt(graphToWorld(event.clientX, event.clientY));
+    selectGraphNode(node);
+  }
+  graphDragging = null;
+  graphPanning = null;
+  graphPointerStart = null;
+  graphCanvas.releasePointerCapture?.(event.pointerId);
+}
+
+graphCanvas.addEventListener("pointerup", endGraphPointer);
+graphCanvas.addEventListener("pointerleave", () => {
+  graphHover = null;
+  graphTip.hidden = true;
+});
+graphCanvas.addEventListener(
+  "wheel",
+  (event) => {
+    event.preventDefault();
+    const position = graphToWorld(event.clientX, event.clientY);
+    const previous = graphTransform.scale;
+    const next = Math.min(3, Math.max(0.4, previous * (event.deltaY < 0 ? 1.12 : 0.89)));
+    if (next === previous) return;
+    const rect = graphCanvas.getBoundingClientRect();
+    const screenX = event.clientX - rect.left;
+    const screenY = event.clientY - rect.top;
+    graphTransform.scale = next;
+    graphTransform.x = screenX - graphWidth / 2 - position.x * next;
+    graphTransform.y = screenY - graphHeight / 2 - position.y * next;
+  },
+  { passive: false },
+);
+
 /* ---------- Player: control the active device from the visualizer ---------- */
 
 let playerSeen = "";
@@ -2585,7 +3062,7 @@ function render(data) {
   renderLyrics(lyrics);
   playerData = data.player || playerData;
   renderPlayer({ ...data, state: { ...state, lyrics } });
-  if (!["stats", "discover"].includes(config.mode)) {
+  if (!["stats", "discover", "graph"].includes(config.mode)) {
     requestFallbackLyrics(state);
   }
   if (config.mode === "bilingual") renderBilingual();
@@ -2779,6 +3256,10 @@ function animate(now) {
     nextBeatAt = 0;
   }
 
+  if (config.mode === "graph") {
+    graphLoop(dt);
+  }
+
   if (config.mode === "minimal") {
     drawMinimalFlow(now, dt);
     const spin = beat
@@ -2889,6 +3370,14 @@ function applyConfig() {
   const inBilingual = config.mode === "bilingual";
   bilingualPanel.hidden = !inBilingual;
   if (inBilingual) renderBilingual();
+  const inGraph = config.mode === "graph";
+  graphPanel.hidden = !inGraph;
+  if (inGraph) {
+    window.requestAnimationFrame(() => {
+      resizeGraph();
+      loadGraph();
+    });
+  }
   lyricsPanel.hidden = !config.showLyrics;
   statsPanel.hidden = config.mode !== "stats";
   if (config.mode === "stats") loadStats();
@@ -3124,6 +3613,10 @@ window.addEventListener("keydown", (event) => {
     sendCommand({ action: snapshot?.is_playing ? "pause" : "play" });
     return;
   }
+  if (event.key === "0" && MODES[9]) {
+    setMode(MODES[9].id);
+    return;
+  }
   const index = Number(event.key) - 1;
   if (Number.isInteger(index) && MODES[index]) setMode(MODES[index].id);
 });
@@ -3131,6 +3624,7 @@ window.addEventListener("keydown", (event) => {
 applyConfig();
 buildStatsPeriods();
 buildDiscoverPeriods();
+buildGraphPeriods();
 loadServerConfig();
 applyPalette(fallbackPalette("spotatui"));
 refreshFlowPalette();
@@ -3138,12 +3632,14 @@ if (params.has("settings")) openSettings();
 window.addEventListener("resize", () => {
   playerLyricsSeen = "";
   if (config.mode === "minimal") resizeMinimalFlow();
+  if (config.mode === "graph") resizeGraph();
   updateLyricPosition(lastPosition, true);
 });
 window.setInterval(poll, 180);
 window.setInterval(() => {
   if (config.mode === "stats") loadStats(true);
   if (config.mode === "discover") loadDiscover(true);
+  if (config.mode === "graph") loadGraph(true);
 }, 60000);
 poll();
 requestAnimationFrame(animate);

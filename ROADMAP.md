@@ -56,6 +56,7 @@ anima a partir de ellos.
 - [x] Importar el historial oficial de Spotify (ZIP/JSON) con vista previa y deduplicación.
 - [x] Explicar cada recomendación de Descubrir con una razón visible.
 - [x] Caché en disco de traducciones y preservación de cabeceras de sección.
+- [x] Mapa musical interactivo con artistas, álbumes, pistas y contextos.
 
 ### P1.6 — Reproductor
 

@@ -71,8 +71,9 @@ El modo **Portada + letra** es el predeterminado y se recuerda la última elecci
 | Descubrir | Redescubre, joyas ocultas, artistas nuevos y afinidades |
 | Reproductor | Disco actual, cola y controles sin cambiar de dispositivo |
 | Traducción | Letra original y traducida, línea a línea |
+| Mapa | Artistas, discos, pistas y listas conectados |
 
-Cambia de modo con el selector de la cabecera, con las teclas `1`–`8`, o desde
+Cambia de modo con el selector de la cabecera, con las teclas `1`–`9` o `0`, o desde
 **Ajustes** (⚙ o `S`). Allí también puedes fijar cuántas líneas de letra se
 muestran, el desfase de la letra, la intensidad de los efectos, desactivarlos y
 ocultar la letra (`L` alterna). `[` y `]` corrigen el desfase sin abrir Ajustes;
@@ -194,6 +195,22 @@ falla, deja el original y ofrece reintentar.
 
 Es una pantalla pensada para leer y comparar: las líneas se desplazan juntas,
 las de solo texto se pueden recorrer y las sincronizadas siguen el progreso.
+
+## Mapa musical
+
+El modo **Mapa** dibuja tu historial como un grafo interactivo:
+
+- Nodos de **artistas, álbumes, pistas y listas/contextos**, con tamaño según
+  reproducciones y colores por tipo.
+- Aristas reales del índice: artista–pista, artista–álbum, afinidades y
+  contextos compartidos.
+- Arrastra los nodos, desplaza el fondo, acerca con la rueda y pulsa un nodo para
+  ver imagen, reproducciones, tiempo, artistas y relaciones.
+- Los nodos relacionados se pueden abrir desde el panel lateral.
+- Cambia el periodo (7 días, 30, mes, año o todo) sin salir del mapa.
+
+Se calcula en local con `/api/graph`; no consulta Spotify ni la biblioteca
+completa.
 
 ## Reproductor
 

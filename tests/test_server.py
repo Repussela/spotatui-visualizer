@@ -86,6 +86,7 @@ class BridgeServerTests(unittest.TestCase):
             "/api/command",
             "/api/player",
             "/api/lyrics?artist=A&title=B",
+            "/api/graph?period=30d",
         ):
             with self.subTest(path=path):
                 with self.assertRaises(HTTPError) as raised:
@@ -488,6 +489,23 @@ class BridgeServerTests(unittest.TestCase):
                 self.get("/api/insights/related?period=decade")
             self.assertEqual(raised.exception.code, 400)
             raised.exception.close()
+
+    def test_graph_endpoint(self):
+        payload = {
+            "period": "30d",
+            "nodes": [{"id": "artist:a", "type": "artist", "label": "A"}],
+            "edges": [],
+        }
+        with mock.patch.object(server.stats, "refresh", return_value=0), mock.patch.object(
+            server.graph, "build", return_value=payload
+        ) as build:
+            with self.get("/api/graph?period=30d") as response:
+                self.assertEqual(json.load(response)["nodes"][0]["id"], "artist:a")
+            build.assert_called_once()
+        with self.assertRaises(HTTPError) as raised:
+            self.get("/api/graph?period=decade")
+        self.assertEqual(raised.exception.code, 400)
+        raised.exception.close()
 
     def test_insights_endpoint_and_export(self):
         overview = {

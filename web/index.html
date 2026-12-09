@@ -7,7 +7,7 @@
     <title>Spotatui Visualizer</title>
     <link rel="icon" href="data:," />
     <meta name="viz-token" content="__VIZ_TOKEN__" />
-    <link rel="stylesheet" href="/style.css?v=51" />
+    <link rel="stylesheet" href="/style.css?v=52" />
   </head>
   <body>
     <div class="app" id="app" data-mode="cover">
@@ -259,6 +259,23 @@
           <p class="bilingual-status" id="bilingual-status"></p>
           <div class="bilingual-lines" id="bilingual-lines"></div>
         </section>
+
+        <section class="graph-panel" id="graph-panel" hidden aria-label="Mapa musical">
+          <header class="graph-head">
+            <div>
+              <h2>Mapa musical</h2>
+              <p class="graph-subtitle" id="graph-subtitle">
+                Artistas, discos, pistas y listas conectados por tu historial
+              </p>
+            </div>
+            <div class="graph-periods stats-periods" id="graph-periods"></div>
+          </header>
+          <div class="graph-body" id="graph-body">
+            <canvas id="graph-canvas" aria-label="Grafo interactivo de tu música"></canvas>
+            <div class="graph-tip" id="graph-tip" hidden></div>
+            <aside class="graph-detail" id="graph-detail"></aside>
+          </div>
+        </section>
       </main>
 
       <footer class="bottom">
@@ -401,7 +418,7 @@
         </label>
 
         <p class="settings-hint">
-          Atajos: <kbd>1</kbd>–<kbd>9</kbd> modos · <kbd>[</kbd>/<kbd>]</kbd> desfase ·
+          Atajos: <kbd>1</kbd>–<kbd>9</kbd> / <kbd>0</kbd> modos · <kbd>[</kbd>/<kbd>]</kbd> desfase ·
           <kbd>L</kbd> letra · <kbd>P</kbd> reproductor · <kbd>S</kbd> ajustes ·
           <kbd>F</kbd> pantalla completa
         </p>
@@ -413,6 +430,6 @@
       </div>
     </div>
 
-    <script src="/app.js?v=62"></script>
+    <script src="/app.js?v=65"></script>
   </body>
 </html>
