@@ -21,7 +21,10 @@ MAX_ARTISTS = 14
 MAX_ALBUMS = 10
 MAX_TRACKS = 14
 MAX_CONTEXTS = 8
-MAX_EDGES = 240
+MAX_EDGES = 260
+MAX_RECOMMENDED_TRACKS = 8
+MAX_RECOMMENDED_ARTISTS = 6
+MAX_RELATED = 12
 
 
 def _artist_id(name: str) -> str:
@@ -190,7 +193,12 @@ def build(
         if not name:
             continue
         node_id = _track_id(name, artists)
-        if node_id in ids:
+        existing = next((node for node in nodes if node["id"] == node_id), None)
+        if existing:
+            existing["recommended"] = True
+            existing["reason"] = str(
+                item.get("reason") or "Recomendación de tu historial"
+            )
             continue
         ids.add(node_id)
         nodes.append(
@@ -226,6 +234,86 @@ def build(
         }
         nodes.append(item)
         contexts.append(item)
+
+    # Recommendations are part of the map too: rediscovered tracks and deep
+    # cuts create track nodes, and their artists are added when missing so the
+    # suggestion never floats disconnected from the rest of the graph.
+    recommended_tracks = (
+        list(recommendations.get("rediscover", []))[:4]
+        + list(recommendations.get("deep_cuts", []))[:4]
+    )
+    for item in recommended_tracks[:MAX_RECOMMENDED_TRACKS]:
+        name = str(item.get("name") or "").strip()
+        artists = [str(artist) for artist in item.get("artists") or [] if artist]
+        if not name:
+            continue
+        node_id = _track_id(name, artists)
+        existing = next((node for node in nodes if node["id"] == node_id), None)
+        if existing:
+            existing["recommended"] = True
+            existing["reason"] = str(
+                item.get("reason") or "Recomendación de tu historial"
+            )
+            continue
+        ids.add(node_id)
+        nodes.append(
+            {
+                "id": node_id,
+                "type": "track",
+                "label": name,
+                "artists": artists,
+                "album": str(item.get("album") or ""),
+                "plays": int(item.get("plays") or 0),
+                "ms": int(item.get("ms") or 0),
+                "image_url": "",
+                "recommended": True,
+                "reason": str(item.get("reason") or "Recomendación de tu historial"),
+            }
+        )
+        for artist_name in artists[:2]:
+            artist_id = _artist_id(artist_name)
+            if artist_id not in ids:
+                ids.add(artist_id)
+                artist_ids.add(artist_id)
+                nodes.append(
+                    {
+                        "id": artist_id,
+                        "type": "artist",
+                        "label": artist_name,
+                        "plays": 0,
+                        "ms": 0,
+                        "image_url": "",
+                        "recommended": True,
+                        "reason": "Artista de una recomendación",
+                    }
+                )
+
+    for item in recommendations.get("new_artists", [])[:MAX_RECOMMENDED_ARTISTS]:
+        name = str(item.get("name") or "").strip()
+        if not name:
+            continue
+        artist_id = _artist_id(name)
+        existing = next((node for node in nodes if node["id"] == artist_id), None)
+        if existing:
+            existing["recommended"] = True
+            existing["reason"] = str(
+                item.get("reason") or "Artista nuevo en tu historial"
+            )
+            continue
+        ids.add(artist_id)
+        artist_ids.add(artist_id)
+        nodes.append(
+            {
+                "id": artist_id,
+                "type": "artist",
+                "label": name,
+                "plays": int(item.get("plays") or 0),
+                "ms": 0,
+                "image_url": "",
+                "recommended": True,
+                "reason": str(item.get("reason") or "Artista nuevo en tu historial"),
+            }
+        )
 
     edges: list[dict[str, Any]] = []
     edge_keys: set[tuple[str, str, str]] = set()
@@ -275,3 +363,46 @@ def build(
         "nodes": nodes,
         "edges": edges,
     }
+
+
+def related(found: list[dict[str, Any]]) -> dict[str, Any]:
+    """Turn Deezer related-artist results into extra graph nodes and edges.
+
+    The frontend merges these into the map it already painted, so the local
+    graph stays instant and the network lookup never blocks it.
+    """
+    nodes: list[dict[str, Any]] = []
+    edges: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in found[:MAX_RELATED]:
+        name = str(item.get("name") or "").strip()
+        if not name:
+            continue
+        node_id = _artist_id(name)
+        if node_id in seen:
+            continue
+        seen.add(node_id)
+        seed = str(item.get("seed") or "").strip()
+        nodes.append(
+            {
+                "id": node_id,
+                "type": "artist",
+                "label": name,
+                "plays": 0,
+                "ms": 0,
+                "image_url": str(item.get("image_url") or ""),
+                "recommended": True,
+                "seed": seed,
+                "reason": f"Relacionado con {seed}" if seed else "Artista relacionado",
+            }
+        )
+        if seed:
+            edges.append(
+                {
+                    "source": _artist_id(seed),
+                    "target": node_id,
+                    "kind": "related",
+                    "weight": 1,
+                }
+            )
+    return {"nodes": nodes, "edges": edges}

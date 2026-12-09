@@ -1,6 +1,6 @@
 # Arquitectura — Spotatui Visualizer
 
-Documento de la implementación actual (versión `0.17.0`). Explica las piezas, el
+Documento de la implementación actual (versión `0.18.0`). Explica las piezas, el
 flujo de datos, las cachés, las decisiones y los límites reales del código.
 
 ## Vista general
@@ -59,23 +59,26 @@ extraer la paleta. El servidor no habla con Spotify.
 | `recap.py` | Recap anual y logros sobre el índice de `stats.py`: totales, día/hora/mes más activos, rachas con fechas, artistas nuevos, “en este día” y umbrales de logros. |
 | `art.py` | Búsqueda de carátulas en iTunes (600×600) con caché en memoria y disco; los artistas usan su álbum más conocido porque iTunes no devuelve foto de artista. |
 | `server.py` (órdenes) | Cola en memoria de comandos de reproducción con caducidad (20 s) y tope (32). El plugin los recibe en la respuesta de su `POST /api/state`; el servidor no abre otro puerto ni habla con Spotify. |
-| `server.py` (reproductor) | Caché de cola/disco actual enviada por el plugin (`POST /api/player`) y adjunta a `GET /api/state`; el navegador pinta el modo Reproductor. |
+| `server.py` (reproductor) | Caché de cola/disco actual y lista de dispositivos enviada por el plugin (`POST /api/player`) y adjunta a `GET /api/state`; el navegador pinta el modo Reproductor y puede pedir `transfer` para mover la reproducción. |
 | `spotatui_info.py` | Lee `playback_engine`, `soloist_audio_quality` y `streaming_device_name` de `config.yml` de Spotatui para mostrar el motor en el reproductor; caché por mtime. |
 | `translate.py` | Traducción y romanización bajo demanda de líneas de letra con Google Translate, por lotes y con reintento línea a línea si cambian los saltos. |
-| `graph.py` | Construye el grafo local del modo Mapa a partir de `listens`, artistas, álbumes, pistas y contextos; sin llamadas a Spotify. |
+| `graph.py` | Construye el grafo local del modo Mapa a partir de `listens`, artistas, álbumes, pistas y contextos; añade nodos recomendados y convierte los artistas relacionados de Deezer en nodos/aristas. Sin llamadas a Spotify. |
+| `video.py` | Busca un vídeo de YouTube para la canción (`<artist> <title> lyrics`), devuelve varios candidatos y los cachea. Solo lee la página pública de resultados; no descarga vídeo ni audio. |
 | `stats.py`/web | `heatmap(365)` prepara el calendario diario; la web lo pinta como 53 semanas × 7 días. |
 | `history_import.py` | Importa el historial oficial de Spotify (extendido, clásico, podcasts y audiolibros), con ZIP seguro, previsualización y la misma deduplicación que `stats.py`. |
 | `lyrics.py` | Cadena de respaldo de letras: LRCLIB, NetEase (LRC), Genius (texto HTML) y Lyrics.ovh, con caché mensual, orden configurable y parser LRC compartido. |
 | `related.py` | Artistas parecidos vía Deezer para el top del periodo: dos consultas por semilla (búsqueda + relacionados), ejecución en paralelo y caché mensual. Aislado de `/api/insights` para que la red no bloquee las estadísticas locales. |
 | `insights.py` | Contextos escuchados, fuentes, escucha completa y recomendaciones locales (redescubre, joyas ocultas, artistas nuevos y artistas que suenan juntos). |
 | `web/index.html` | Esqueleto del DOM: cabecera, panel de pista, panel de letra, panel de estadísticas, recap, progreso, espectro y ajustes. Incluye el meta `viz-token` que el servidor rellena y los `?v=12` de caché. La lista de modos la genera `app.js`. |
-| `web/app.js` | Lógica de cliente: envoltorio `api()` con token, polling de estado, render de pista/letra, karaoke, reloj con corrección de deriva, petición de análisis, paleta desde la portada, UI de estadísticas y recap, sincronización de configuración, desfase por canción, modos y atajos. |
+| `web/app.js` | Lógica de cliente: envoltorio `api()` con token, polling de estado, render de pista/letra, karaoke, reloj con corrección de deriva, petición de análisis, paleta desde la portada, UI de estadísticas, recap, mapa y Flow, selector de dispositivos, sincronización de configuración, desfase por canción, modos y atajos. |
 | `web/style.css` | Layout general y variantes por modo mediante `.app[data-mode="…"]`, incluidas las tarjetas y barras de estadísticas. |
 | `run.sh` | Arranca `server.py`, espera a que `/api/state` responda y lanza Chrome/Chromium en modo `--app` con un perfil dedicado en la caché. Si no hay navegador compatible, usa `xdg-open`. |
 | `install.sh`, `uninstall.sh`, `spotatui-visualizer.service` | Instalación local: plugin en Spotatui, lanzador `.desktop`, servicio systemd de usuario y kiosco opcional. Véase `docs/PACKAGING.md`. |
 | `tests/test_server.py` | Pruebas del servidor: token, endpoints públicos, POST del plugin, configuración y rechazo de destinos locales/privados en el proxy de portadas. |
 | `tests/test_analysis.py` | Pruebas de BPM, análisis espectral y normalización de la clave de caché. |
-| `tests/test_stats.py` | Pruebas del índice de historial: ingesta incremental, deduplicación, periodos, episodios y agregados. |
+| `tests/test_stats.py` | Pruebas del índice de historial: ingesta incremental, deduplicación, periodos, episodios, agregados y calendario. |
+| `tests/test_graph.py` | Pruebas del grafo: nodos/aristas locales, recomendaciones y artistas relacionados. |
+| `tests/test_video.py` | Pruebas de la búsqueda de vídeo: candidatos, caché y fallos sin resultados. |
 | `tests/test_recap.py` | Pruebas del recap y los logros: rango anual, rachas, artistas nuevos y “en este día”. |
 | `README.md`, `ROADMAP.md`, `docs/` | Documentación y planificación; no participan en ejecución. |
 

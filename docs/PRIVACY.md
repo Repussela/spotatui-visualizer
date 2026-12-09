@@ -11,7 +11,10 @@ guarda un índice SQLite de esas escuchas en la caché.
 | Dato | Dónde | Qué contiene | Cuánto dura | Cómo borrarlo |
 |---|---|---|---|---|
 | Token local | `~/.cache/spotatui-visualizer/token` | Secreto compartido por la página y el plugin; permisos `0600` | Hasta borrarlo; se regenera al arrancar | Borrar el archivo (y reiniciar el servidor) |
-| Configuración | `~/.config/spotatui-visualizer/config.json` y una copia en `localStorage` | `mode`, `lyricLines`, `showLyrics`, `effects`, `intensity`, `offsetMs`, `tempo` y `offsets` (desfase por canción, con URI/título como clave) | Persistente | Borrar el archivo y el `localStorage` |
+| Configuración | `~/.config/spotatui-visualizer/config.json` y una copia en `localStorage` | `mode`, `lyricLines`, `showLyrics`, `effects`, `intensity`, `offsetMs`, `tempo`, `externalLyrics`, `lyricsSource`, `translateTarget`, `fontFamily`, `fontScale`, `flowVideo` y `offsets` (desfase por canción, con URI/título como clave) | Persistente | Borrar el archivo y el `localStorage` |
+| Caché de vídeos | `~/.cache/spotatui-visualizer/videos.json` | Consulta `artista título lyrics` y los identificadores/portadas de los candidatos de YouTube | 30 días los aciertos; 1 hora los fallos | Borrar el archivo |
+| Caché de traducciones | `~/.cache/spotatui-visualizer/translations.json` | Texto de las líneas de letra y su traducción/romanización, indexado por un hash | 180 días | Borrar el archivo |
+| Caché de relacionados | `~/.cache/spotatui-visualizer/related.json` | Nombres de artistas y fotos devueltas por Deezer | 30 días | Borrar el archivo |
 | Caché de análisis | `~/.cache/spotatui-visualizer/analysis.json` | Claves `artista\|título\|segundos` normalizados (texto plano) y valores numéricos: BPM, confianza, energía, brillo, tonalidad, `analyzed_at`, `source` | 30 días; máximo 500 entradas | Borrar el archivo |
 | Índice de estadísticas | `~/.cache/spotatui-visualizer/stats.sqlite` (+ `-wal`/`-shm`) | Copia indexada del historial: títulos, artistas, álbumes, URIs, timestamps, duración escuchada, tipo de elemento, contexto y fuente | Persistente; crece con el historial | Borrar `stats.sqlite*` |
 | Historial de Spotatui | `~/.local/state/spotatui/history/listens.jsonl` | Lo escribe Spotatui, no este proyecto. Aquí solo se **lee** | Según Spotatui | Gestionarlo desde Spotatui o borrarlo a mano |
@@ -65,7 +68,9 @@ el contenido de la letra. El archivo original de Spotatui no se modifica.
 | `lrclib.net` (búsqueda de respaldo) | `lyrics.py`, dentro del servidor, vía `netguard` | `GET /api/search` con artista, título, álbum y duración cuando el plugin no encontró letra. | Al pulsar una pista sin letra y con fuentes externas activas | Sí: **Buscar letras externas** en Ajustes |
 | `music.163.com` (NetEase) | `lyrics.py`, dentro del servidor, vía `netguard` | Búsqueda y letra por identificador con artista/título; cabeceras de navegador y `Referer` de NetEase. | Tras fallar LRCLIB y si las fuentes externas están activas | Sí: **Buscar letras externas** |
 | `genius.com` (Genius, no oficial) | `lyrics.py`, dentro del servidor, vía `netguard` | Búsqueda de la canción y descarga de su página para extraer el texto. Solo artista/título; no se envía historial ni token. | Tras fallar las fuentes con tiempos y si las fuentes externas están activas | Sí: **Buscar letras externas** |
-| `translate.googleapis.com` (Google Translate, no oficial) | `translate.py`, dentro del servidor, vía `netguard` | `GET translate_a/single` con las líneas de la letra visible y el idioma destino. Solo se envía al pulsar el botón de traducción; no se envía historial ni token. | Al abrir el modo Traducción o pulsar el botón de la cabecera | Sí: no entres al modo Traducción ni pulses el botón |
+| `translate.googleapis.com` (Google Translate, no oficial) | `translate.py`, dentro del servidor, vía `netguard` | `GET translate_a/single` con las líneas de la letra visible y el idioma destino. No se envía historial ni token. | Al abrir los modos Traducción o Flow, al cambiar de idioma o al pulsar el botón de la cabecera | Sí: no entres a esos modos ni pulses el botón |
+| `www.youtube.com` (búsqueda) y `youtube-nocookie.com` (reproductor) | `video.py` en el servidor y un `<iframe>` en la página | `GET /results?search_query=<artista> <título> lyrics`; el iframe carga el vídeo elegido en modo silenciado (`mute=1`). Solo viajan artista y título; no se envía historial, token ni posición. | Al entrar en Flow con «Vídeo» activo y al cambiar de canción | Sí: botón **Vídeo** de Flow o **Vídeo en Flow** en Ajustes |
+| `api.deezer.com` (relacionados del mapa) | `related.py`, dentro del servidor, vía `netguard` | Búsqueda del artista y `/artist/<id>/related`; solo nombres y el top del periodo. | Al cargar el mapa y después de pintar el grafo local | Sí: bloqueando Deezer; el mapa local sigue funcionando |
 | `api.lyrics.ovh` | `lyrics.py`, dentro del servidor, vía `netguard` | `GET /v1/<artista>/<título>`; solo esos dos nombres. | Último recurso de la cadena y si las fuentes externas están activas | Sí: **Buscar letras externas** |
 | `lrclib.net` | El plugin, a través de `spotatui.http_get` | `GET /api/get?artist_name=<primer artista>&track_name=<título>`, ambos URL-encoded. El plugin no añade álbum, duración, letra ni credenciales; las cabeceras adicionales las decide Spotatui. | Solo si Spotatui no devuelve letra para la pista | **No** hay interruptor; ocultar la letra no detiene la consulta |
 | API de búsqueda de Spotatui/Spotify | El plugin, mediante `spotatui.get_search_results` | Consulta de búsqueda formada por `título + artistas`. La ejecuta Spotatui con su sesión; este repositorio no controla cabeceras ni parámetros internos. | Solo para pistas de Spotify sin `image_url`, para resolver la portada | **No** desde esta UI |
@@ -88,9 +93,12 @@ mensual evita repetir consultas y los fallos de red no se almacenan.
 **Reproductor.** Los controles viajan solo por loopback: la página llama a
 `POST /api/command`, el servidor guarda la orden en memoria y el plugin la lee
 en su siguiente `POST /api/state`. No se envía nada a Spotify por un canal
-nuevo: el plugin ejecuta las acciones de Spotatui sobre el dispositivo activo.
-La cola y el disco actual se piden con `get_queue`/`get_saved_albums` y se
-publican en `POST /api/player`, también en loopback.
+nuevo: el plugin ejecuta las acciones de Spotatui sobre el dispositivo elegido.
+La cola, el disco actual y la lista de dispositivos se piden con
+`get_queue`/`get_saved_albums`/`get_devices` y se publican en `POST /api/player`,
+también en loopback. Al elegir otro dispositivo, la orden `transfer` ejecuta
+`spotatui.transfer_playback` con su identificador; no se cambia el dispositivo
+guardado en Spotatui.
 
 **Importación del historial.** Los archivos se envían por loopback a
 `POST /api/import/upload`, se guardan temporalmente en
@@ -257,6 +265,8 @@ Las consultas anteriores llegan a servicios ajenos:
 
 - **Apple/iTunes** para la búsqueda y el preview.
 - **LRCLIB** para la letra de respaldo.
+- **YouTube** para la búsqueda y el vídeo silenciado de Flow.
+- **Deezer** para artistas relacionados.
 - **Spotify** (a través de Spotatui) para reproducción, búsqueda y portada.
 - El **CDN de la portada** que corresponda a la URL recibida.
 
@@ -267,7 +277,8 @@ ajenas a esta aplicación.
 
 ## Lo que este proyecto no hace
 
-- No captura, graba ni reproduce audio.
+- No captura, graba ni reproduce audio. El vídeo de Flow se incrusta silenciado
+  y sin controles; la aplicación no descarga ni reproduce su audio.
 - No envía el historial ni las estadísticas a ningún servicio externo; solo los
   lee y los indexa en el equipo.
 - No envía la letra a LRCLIB ni a ningún otro servicio: solo artista y título.

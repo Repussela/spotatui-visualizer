@@ -7,7 +7,7 @@
     <title>Spotatui Visualizer</title>
     <link rel="icon" href="data:," />
     <meta name="viz-token" content="__VIZ_TOKEN__" />
-    <link rel="stylesheet" href="/style.css?v=57" />
+    <link rel="stylesheet" href="/style.css?v=62" />
   </head>
   <body>
     <div class="app" id="app" data-mode="cover">
@@ -102,7 +102,7 @@
             <div>
               <h2>Reproductor</h2>
               <p class="player-device" id="player-device">
-                Controla la música sin cambiar el dispositivo donde suena
+                Elige dónde suena la música; la cola y la letra se quedan aquí
               </p>
             </div>
             <button class="recap-button" id="player-refresh" type="button">
@@ -112,6 +112,21 @@
 
           <div class="player-layout">
             <article class="player-now">
+              <div class="player-device-picker">
+                <label for="player-device-select">REPRODUCIR EN</label>
+                <select id="player-device-select" aria-label="Dispositivo de reproducción">
+                  <option value="">Cargando dispositivos…</option>
+                </select>
+                <button
+                  class="player-device-refresh"
+                  id="player-device-refresh"
+                  type="button"
+                  title="Actualizar dispositivos"
+                  aria-label="Actualizar dispositivos"
+                >
+                  ↻
+                </button>
+              </div>
               <div class="player-cover" id="player-cover">
                 <span id="player-cover-fallback">♫</span>
               </div>
@@ -266,6 +281,40 @@
           <div class="bilingual-lines" id="bilingual-lines"></div>
         </section>
 
+        <section class="flow-panel" id="flow-panel" hidden aria-label="Flow: letra, traducción y vídeo">
+          <div class="flow-video" id="flow-video" aria-hidden="true"></div>
+          <div class="flow-shade" aria-hidden="true"></div>
+          <header class="flow-head">
+            <div class="flow-track">
+              <p class="flow-eyebrow">FLOW · ORIGINAL + TRADUCCIÓN</p>
+              <h2 id="flow-title">—</h2>
+              <p id="flow-artists">—</p>
+            </div>
+            <div class="flow-actions">
+              <select id="flow-target" aria-label="Idioma de traducción">
+                <option value="es">Español</option>
+                <option value="en">English</option>
+                <option value="fr">Français</option>
+                <option value="de">Deutsch</option>
+                <option value="it">Italiano</option>
+                <option value="pt">Português</option>
+                <option value="ja">日本語</option>
+                <option value="ko">한국어</option>
+                <option value="ru">Русский</option>
+                <option value="zh">中文</option>
+              </select>
+              <button class="lyrics-translate" id="flow-video-toggle" type="button" aria-pressed="true">
+                Vídeo
+              </button>
+            </div>
+          </header>
+          <div class="flow-lines" id="flow-lines"></div>
+          <footer class="flow-foot">
+            <span id="flow-status">—</span>
+            <span class="flow-hint" id="flow-hint">Vídeo silenciado · la letra manda</span>
+          </footer>
+        </section>
+
         <section class="graph-panel" id="graph-panel" hidden aria-label="Mapa musical">
           <header class="graph-head">
             <div>
@@ -383,6 +432,10 @@
         </fieldset>
 
         <label class="settings-row">
+          <span>Vídeo en Flow</span>
+          <input id="flow-video-pref" type="checkbox" />
+        </label>
+        <label class="settings-row">
           <span>Líneas de letra</span>
           <input id="lyric-lines" type="range" min="3" max="14" step="1" />
           <output id="lyric-lines-out" for="lyric-lines"></output>
@@ -460,6 +513,6 @@
       </div>
     </div>
 
-    <script src="/app.js?v=70"></script>
+    <script src="/app.js?v=79"></script>
   </body>
 </html>

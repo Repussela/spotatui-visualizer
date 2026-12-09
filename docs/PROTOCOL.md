@@ -1,6 +1,6 @@
 # Protocolo — plugin, página y servidor
 
-Contrato de la versión `0.17.0`. Describe lo que el código acepta hoy, incluido
+Contrato de la versión `0.18.0`. Describe lo que el código acepta hoy, incluido
 el token local, la configuración y las estadísticas.
 
 ## Alcance, transporte y autenticación
@@ -25,7 +25,7 @@ el token local, la configuración y las estadísticas.
   mismo origen.
 - **Escritor esperado:** un único plugin. El servidor no identifica clientes.
 
-No confundir `bridge_version = 1` (protocolo del plugin) con `version: "0.17.0"`
+No confundir `bridge_version = 1` (protocolo del plugin) con `version: "0.18.0"`
 (versión de la aplicación) ni con `version: 2` del análisis.
 
 ## POST /api/state
@@ -218,13 +218,14 @@ ruta absoluta).
   "translateTarget": "es",
   "fontFamily": "inter",
   "fontScale": 1.0,
+  "flowVideo": true,
   "offsets": {}
 }
 ```
 
 | Campo | Tipo | Validación / límite | Significado |
 |---|---|---|---|
-| `mode` | string | Debe estar en `MODES`: `cover`, `karaoke`, `visualizer`, `cinematic`, `minimal`, `stats`, `discover`, `player`, `bilingual` | Modo guardado. |
+| `mode` | string | Debe estar en `MODES`: `cover`, `karaoke`, `visualizer`, `cinematic`, `minimal`, `stats`, `discover`, `player`, `bilingual`, `graph`, `flow` | Modo guardado. |
 | `lyricLines` | entero | 3..14 | Líneas visibles de letra. |
 | `showLyrics` | booleano | Solo se acepta si es booleano | Mostrar el panel de letra. |
 | `effects` | booleano | Solo se acepta si es booleano | Efectos visuales. |
@@ -236,6 +237,7 @@ ruta absoluta).
 | `translateTarget` | string | `es`, `en`, `fr`, `de`, `it`, `pt`, `ja`, `ko`, `ru`, `zh` | Idioma del botón de traducción. |
 | `fontFamily` | string | `inter`, `system`, `humanist`, `rounded`, `serif`, `mono` | Familia tipográfica de la interfaz. |
 | `fontScale` | número | 0.8–1.4 | Multiplicador de la tipografía; la base ya se adapta al ancho. |
+| `flowVideo` | booleano | Solo se acepta si es booleano | Buscar vídeo de YouTube de fondo en el modo Flow. |
 | `offsets` | objeto | Máximo 500 entradas; clave string ≤ 200 caracteres; valor entero −2000..2000 | Desfase por canción, con `uri` (o título) como clave. |
 
 Los valores desconocidos se descartan. Los números se convierten a entero y se
@@ -358,12 +360,16 @@ su siguiente `POST /api/state` (el servidor se la devuelve en `commands`).
 { "action": "shuffle", "on": true }
 { "action": "repeat", "mode": "context" }
 { "action": "play_uri", "uri": "spotify:track:..." }
+{ "action": "transfer", "device_id": "…", "device_name": "Cocina" }
 ```
 
 Acciones admitidas: `play`, `pause`, `next`, `previous`, `seek`, `volume`,
-`shuffle`, `repeat`, `play_uri` y `refresh_player`. `position_ms` se recorta a
-0–86 400 000, `percent` a 0–100, `on` debe ser booleano, `mode` debe ser `off`,
-`context` o `track`, y `uri` debe empezar por `spotify:` sin espacios. Las órdenes
+`shuffle`, `repeat`, `play_uri`, `transfer` y `refresh_player`. `position_ms` se
+recorta a 0–86 400 000, `percent` a 0–100, `on` debe ser booleano, `mode` debe
+ser `off`, `context` o `track`, `uri` debe empezar por `spotify:` sin espacios y
+`device_id` debe ser un identificador no vacío. `transfer` mueve la
+reproducción al dispositivo elegido sin cambiar el dispositivo guardado en
+Spotatui. Las órdenes
 caducan a los 20 s y se guardan como máximo 32. Respuesta:
 `{"ok":true,"queued":<n>}`; acción o parámetros inválidos → `400`.
 
@@ -383,11 +389,14 @@ Requiere token. El plugin envía la cola y el disco actual, ya normalizados:
   "album": {
     "id": "…", "name": "…", "image_url": "https://…",
     "tracks": [{"uri": "spotify:track:…", "title": "…", "track_number": 1}]
-  }
+  },
+  "devices": [
+    {"id": "…", "name": "Cocina", "kind": "speaker", "is_active": true, "volume_percent": 40}
+  ]
 }
 ```
 
-Se limita a 100 pistas por lista y se recortan los textos. El resultado se
+Se limita a 100 pistas por lista, 50 dispositivos y se recortan los textos. El resultado se
 adjunta como `player` en `GET /api/state` con `updated_at_ms`. Respuesta:
 `{"ok":true,"queue":<n>,"album_tracks":<n>}`; un cuerpo que no sea objeto → `400`.
 
@@ -608,8 +617,61 @@ Requiere token. Devuelve el grafo local para el modo Mapa.
 
 Los nodos son artistas, álbumes, pistas y contextos con los mejores datos del
 periodo. Las aristas son relaciones ya guardadas en SQLite (artista–pista,
-artista–álbum, artistas que suenan juntos y contexto–artista). Periodo
+artista–álbum, artistas que suenan juntos y contexto–artista). Las pistas y
+artistas recomendados llevan `recommended: true` y `reason`. Periodo
 desconocido → `400`.
+
+## GET /api/graph/related
+
+Requiere token. Devuelve artistas relacionados con los más escuchados del
+periodo para añadirlos al mapa sin bloquear el grafo local. Usa Deezer, con
+caché en disco; sin red responde listas vacías y `available: false`.
+
+| Parámetro | Valores | Por defecto |
+|---|---|---|
+| `period` | `7d`, `30d`, `month`, `year`, `all` | `30d` |
+
+```json
+{
+  "period": "30d",
+  "seeds": ["Diego 900", "Nsqk"],
+  "available": true,
+  "nodes": [
+    {"id": "artist:l'haine", "type": "artist", "label": "L'haine", "recommended": true, "seed": "Diego 900", "reason": "Relacionado con Diego 900"}
+  ],
+  "edges": [
+    {"source": "artist:diego 900", "target": "artist:l'haine", "kind": "related", "weight": 1}
+  ]
+}
+```
+
+## GET /api/video
+
+Requiere token. Busca el primer vídeo de YouTube para `"<artist> <title> lyrics"`
+y devuelve candidatos para el fondo silenciado del modo Flow. No descarga ni
+reproduce el vídeo; la página incrusta `youtube-nocookie.com` con `mute=1`.
+
+| Parámetro | Obligatorio | Límite |
+|---|---|---|
+| `artist` | No | 200 caracteres |
+| `title` | Sí | 200 caracteres |
+
+```json
+{
+  "available": true,
+  "video": {
+    "id": "…",
+    "query": "Artist Title lyrics",
+    "url": "https://www.youtube.com/watch?v=…",
+    "embed_url": "https://www.youtube-nocookie.com/embed/…?autoplay=1&mute=1…",
+    "thumbnail_url": "https://i.ytimg.com/vi/…/hqdefault.jpg",
+    "candidates": [{"id": "…", "embed_url": "…", "thumbnail_url": "…"}]
+  }
+}
+```
+
+Sin resultados → `{"available": false, "video": null}`. Falta `title` → `400`.
+El resultado se cachea 30 días y los fallos 1 hora.
 
 ## GET /api/insights
 
@@ -762,10 +824,10 @@ Son públicos y sirven para diagnóstico.
 
 ```json
 // /api/health
-{ "ok": true, "uptime_s": 12.3, "version": "0.17.0" }
+{ "ok": true, "uptime_s": 12.3, "version": "0.18.0" }
 
 // /api/version
-{ "version": "0.17.0", "bridge_version": 1, "token_required": true }
+{ "version": "0.18.0", "bridge_version": 1, "token_required": true }
 ```
 
 `uptime_s` se redondea a un decimal. `/api/version` no negocia versiones: solo

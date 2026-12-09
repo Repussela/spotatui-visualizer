@@ -41,6 +41,8 @@ const playerSeek = $("#player-seek");
 const playerToggle = $("#player-toggle");
 const playerVolume = $("#player-volume");
 const playerVolumeOut = $("#player-volume-out");
+const playerDeviceSelect = $("#player-device-select");
+const playerDeviceRefresh = $("#player-device-refresh");
 const playerTabAlbum = $("#player-tab-album");
 const playerTabQueue = $("#player-tab-queue");
 const playerLyrics = $("#player-lyrics");
@@ -76,6 +78,16 @@ const graphDetail = $("#graph-detail");
 const graphPeriods = $("#graph-periods");
 const graphSubtitle = $("#graph-subtitle");
 const graphTip = $("#graph-tip");
+const flowPanel = $("#flow-panel");
+const flowVideo = $("#flow-video");
+const flowLines = $("#flow-lines");
+const flowTitle = $("#flow-title");
+const flowArtists = $("#flow-artists");
+const flowTarget = $("#flow-target");
+const flowVideoToggle = $("#flow-video-toggle");
+const flowStatus = $("#flow-status");
+const flowHint = $("#flow-hint");
+const flowVideoPref = $("#flow-video-pref");
 const spectrum = $("#spectrum");
 const minimalFlow = $("#minimal-flow");
 const progress = $("#progress");
@@ -148,7 +160,7 @@ const TRANSLATE_NAMES = {
 };
 
 const STORAGE_KEY = "spotatui-visualizer:config";
-const BUILD = "0.17.0 · romaji, tipografía adaptable y calendario";
+const BUILD = "0.18.0 · Flow, dispositivos y mapa recomendado";
 const TOKEN = document.querySelector('meta[name="viz-token"]')?.content || "";
 
 /** Every API call carries the local token; without it the server answers 401. */
@@ -190,6 +202,11 @@ const MODES = [
     label: "Mapa",
     hint: "Artistas, discos, pistas y listas conectados",
   },
+  {
+    id: "flow",
+    label: "Flow",
+    hint: "Letra enorme, traducción pequeña y vídeo de fondo",
+  },
 ];
 
 const DEFAULT_CONFIG = {
@@ -205,6 +222,7 @@ const DEFAULT_CONFIG = {
   translateTarget: "es",
   fontFamily: "inter",
   fontScale: 1,
+  flowVideo: true,
 };
 
 function loadConfig() {
@@ -248,6 +266,7 @@ function loadConfig() {
       fontScale: Number.isFinite(Number(stored.fontScale))
         ? Math.min(1.4, Math.max(0.8, Number(stored.fontScale)))
         : 1,
+      flowVideo: stored.flowVideo !== false,
       offsets,
     };
   } catch {
@@ -633,6 +652,18 @@ let bilingualSignature = "";
 let bilingualActive = -1;
 let bilingualBusy = false;
 let bilingualRequestKey = "";
+let flowSignature = "";
+let flowActive = -1;
+let flowTranslationBusy = false;
+let flowTranslationKey = "";
+let flowVideoKey = "";
+let flowVideoBusy = false;
+let flowRows = [];
+let flowVideoState = "";
+let flowCandidates = [];
+let flowCandidateIndex = 0;
+let flowFrameId = "";
+let flowFrameCounter = 0;
 let lyricsRequestKey = "";
 let lyricsRequestSeq = 0;
 let fallbackPending = false;
@@ -1071,6 +1102,258 @@ function renderBilingual() {
   updateBilingualActive(base);
 }
 
+function syncFlowVideoButton() {
+  flowVideoToggle.textContent = config.flowVideo ? "Vídeo" : "Sin vídeo";
+  flowVideoToggle.setAttribute("aria-pressed", String(Boolean(config.flowVideo)));
+  flowVideoToggle.title = config.flowVideo
+    ? "Ocultar el vídeo de YouTube de fondo"
+    : "Buscar un vídeo de YouTube de fondo (silenciado)";
+  if (flowVideoPref) flowVideoPref.checked = Boolean(config.flowVideo);
+}
+
+function clearFlowVideo() {
+  flowVideo.textContent = "";
+  flowVideoState = "";
+  flowVideoKey = "";
+  flowCandidates = [];
+  flowCandidateIndex = 0;
+  flowFrameId = "";
+}
+
+function loadFlowFrame(candidate) {
+  if (!candidate?.embed_url) return;
+  const existing = flowVideo.querySelector("iframe");
+  if (existing) existing.remove();
+  flowFrameCounter += 1;
+  const frameId = `flow-frame-${flowFrameCounter}`;
+  flowFrameId = frameId;
+  const frame = document.createElement("iframe");
+  const origin = encodeURIComponent(location.origin);
+  frame.src = `${candidate.embed_url}&enablejsapi=1&origin=${origin}`;
+  frame.title = `Vídeo de YouTube para ${snapshot?.track?.title || "la canción"}`;
+  frame.allow = "autoplay; encrypted-media; picture-in-picture";
+  frame.referrerPolicy = "strict-origin-when-cross-origin";
+  frame.tabIndex = -1;
+  frame.setAttribute("aria-hidden", "true");
+  frame.addEventListener("load", () => {
+    if (flowFrameId !== frameId) return;
+    const target = frame.contentWindow;
+    target?.postMessage(
+      JSON.stringify({ event: "listening", id: frameId, channel: "widget" }),
+      "*",
+    );
+    target?.postMessage(
+      JSON.stringify({
+        event: "command",
+        func: "addEventListener",
+        args: ["onReady", "onError", "onStateChange"],
+        id: frameId,
+        channel: "widget",
+      }),
+      "*",
+    );
+  });
+  flowVideo.append(frame);
+  flowVideoState = "loading";
+  window.setTimeout(() => {
+    if (flowFrameId === frameId && flowVideoState === "loading") {
+      flowVideoState = "ready";
+      renderFlow();
+    }
+  }, 4500);
+}
+
+function showFlowPoster(candidate) {
+  if (!candidate?.thumbnail_url) return;
+  let poster = flowVideo.querySelector(".flow-poster");
+  if (!poster) {
+    poster = document.createElement("img");
+    poster.className = "flow-poster";
+    poster.alt = "";
+    poster.referrerPolicy = "no-referrer";
+    flowVideo.prepend(poster);
+  }
+  if (poster.getAttribute("src") !== candidate.thumbnail_url) {
+    poster.src = candidate.thumbnail_url;
+  }
+}
+
+async function ensureFlowVideo() {
+  if (!snapshot?.track) {
+    clearFlowVideo();
+    return;
+  }
+  if (!config.flowVideo) {
+    if (flowVideo.childElementCount) clearFlowVideo();
+    flowVideoState = "off";
+    return;
+  }
+  const track = snapshot.track;
+  const key = lyricsTrackKey(track) || `${track.title || ""}|${track.album || ""}`;
+  if (flowVideoKey === key) return;
+  if (flowVideoBusy) return;
+  flowVideoKey = key;
+  flowVideoBusy = true;
+  flowVideoState = "loading";
+  flowVideo.textContent = "";
+  const params = new URLSearchParams({
+    title: track.title || "",
+    artist: (track.artists || [])[0] || "",
+  });
+  try {
+    const response = await api(`/api/video?${params.toString()}`);
+    if (!response.ok) throw new Error("video lookup failed");
+    const data = await response.json();
+    if (flowVideoKey !== key) return;
+    if (data.available && data.video?.embed_url) {
+      flowCandidates = Array.isArray(data.video.candidates)
+        ? data.video.candidates.filter((item) => item?.embed_url)
+        : [data.video];
+      if (flowCandidates.length === 0) flowCandidates = [data.video];
+      flowCandidateIndex = 0;
+      showFlowPoster(flowCandidates[0]);
+      loadFlowFrame(flowCandidates[0]);
+    } else {
+      flowVideoState = "none";
+    }
+  } catch {
+    if (flowVideoKey === key) flowVideoState = "none";
+  } finally {
+    if (flowVideoKey === key) flowVideoBusy = false;
+  }
+}
+
+async function requestFlowTranslation(base, cacheKey) {
+  if (flowTranslationBusy || flowTranslationKey === cacheKey) return;
+  flowTranslationKey = cacheKey;
+  flowTranslationBusy = true;
+  renderFlow();
+  const payload = await fetchTranslation(base, config.translateTarget);
+  flowTranslationBusy = false;
+  if (payload) flowSignature = "";
+  renderFlow();
+}
+
+function updateFlowActive(base) {
+  if (config.mode !== "flow") return;
+  let active = -1;
+  if (lyricsLookSynced(base)) {
+    const position = snapshot ? serverPosition(snapshot) + currentOffset() : 0;
+    for (let index = 0; index < flowRows.length; index += 1) {
+      if (Number(flowRows[index].dataset.time) <= position) active = index;
+      else break;
+    }
+  }
+  if (active === flowActive) return;
+  flowActive = active;
+  flowRows.forEach((row, index) => {
+    row.classList.toggle("current", index === active);
+  });
+  if (active >= 0 && flowRows[active]) {
+    const row = flowRows[active];
+    flowLines.scrollTo({
+      top: Math.max(0, row.offsetTop - flowLines.clientHeight * 0.42),
+      behavior: "smooth",
+    });
+  } else if (!lyricsLookSynced(base)) {
+    flowLines.scrollTop = 0;
+  }
+}
+
+function renderFlow() {
+  if (config.mode !== "flow") return;
+  const track = snapshot?.track;
+  flowTitle.textContent = track?.title || "Sin reproducción";
+  flowArtists.textContent =
+    (track?.artists || []).join(" · ") || "Abre Spotatui para empezar";
+  flowTarget.value = config.translateTarget;
+  syncFlowVideoButton();
+
+  const base = snapshot ? pickLyrics(snapshot) : { lines: [] };
+  const lines = Array.isArray(base.lines) ? base.lines : [];
+  if (lines.length === 0) {
+    flowSignature = `empty|${lyricsTrackKey(track)}`;
+    flowRows = [];
+    flowActive = -1;
+    flowLines.textContent = "";
+    const empty = document.createElement("p");
+    empty.className = "flow-empty";
+    empty.textContent = snapshot?.track
+      ? "No hay letra disponible para esta canción."
+      : "Abre Spotatui para empezar.";
+    flowLines.append(empty);
+    flowStatus.textContent = config.flowVideo
+      ? "Sin letra · sin vídeo"
+      : "Sin letra";
+    clearFlowVideo();
+    return;
+  }
+
+  const target = config.translateTarget;
+  const key = lyricsBaseKey(base, track);
+  const cacheKey = `${key}|${target}`;
+  const translated = translationCache.get(cacheKey) || null;
+
+  if (!translated && !flowTranslationBusy && flowTranslationKey !== cacheKey) {
+    requestFlowTranslation(base, cacheKey);
+  }
+
+  const signature = [
+    cacheKey,
+    lines.length,
+    translated ? translated.lines.length : 0,
+    flowTranslationBusy ? "1" : "0",
+  ].join("|");
+  if (signature !== flowSignature) {
+    flowSignature = signature;
+    flowLines.textContent = "";
+    const fragment = document.createDocumentFragment();
+    lines.forEach((line, index) => {
+      const row = document.createElement("div");
+      row.className = "flow-row";
+      row.dataset.time = String(Number(line.time_ms) || 0);
+
+      const original = document.createElement("p");
+      original.className = "flow-original";
+      original.textContent = line.text || "♪";
+
+      const translation = document.createElement("p");
+      translation.className = "flow-translated";
+      translation.textContent =
+        translated?.lines?.[index]?.text || (flowTranslationBusy ? "…" : "");
+
+      row.append(original, translation);
+      fragment.append(row);
+    });
+    flowLines.append(fragment);
+    flowRows = [...flowLines.querySelectorAll(".flow-row")];
+    flowActive = -1;
+    if (!lyricsLookSynced(base)) flowLines.scrollTop = 0;
+  }
+
+  flowStatus.textContent = translated
+    ? `Traducción al ${TRANSLATE_NAMES[target] || target.toUpperCase()}`
+    : flowTranslationBusy
+      ? `Traduciendo al ${TRANSLATE_NAMES[target] || target.toUpperCase()}…`
+      : flowTranslationKey === cacheKey
+        ? "No se pudo traducir · cambia de idioma para reintentar"
+        : "";
+  if (!config.flowVideo) {
+    flowStatus.textContent += flowStatus.textContent ? " · vídeo desactivado" : "Vídeo desactivado";
+    flowHint.textContent = "Vídeo desactivado · fondo de la portada";
+  } else if (flowVideoState === "none") {
+    flowStatus.textContent += flowStatus.textContent ? " · sin vídeo" : "Sin vídeo para esta canción";
+    flowHint.textContent = "Vídeo no disponible · fondo de la carátula";
+  } else if (flowVideoState === "ready") {
+    flowStatus.textContent += flowStatus.textContent ? " · vídeo silenciado" : "Vídeo silenciado";
+    flowHint.textContent = "Vídeo silenciado · la letra manda";
+  } else {
+    flowHint.textContent = "Buscando vídeo · la letra manda";
+  }
+  updateFlowActive(base);
+  ensureFlowVideo();
+}
+
 function syncLyricsMatchButton(lyrics) {
   const matches = Array.isArray(lyrics?.matches) ? lyrics.matches : [];
   const buttons = [lyricsMatchButton, playerLyricsMatch, bilingualMatch];
@@ -1305,6 +1588,8 @@ const STATS_PERIODS = [
 let statsPeriod = "30d";
 let graphPeriod = "30d";
 let graphLoadedAt = 0;
+let graphRelatedAt = 0;
+let graphRelatedBusy = false;
 let graphBusy = false;
 let graphNodes = [];
 let graphEdges = [];
@@ -2350,6 +2635,7 @@ function buildGraphPeriods() {
     button.addEventListener("click", () => {
       graphPeriod = id;
       graphLoadedAt = 0;
+      graphRelatedAt = 0;
       graphTransform = { x: 0, y: 0, scale: 1 };
       syncGraphPeriods();
       loadGraph(true);
@@ -2376,6 +2662,78 @@ function graphNodeRadius(node) {
   return Math.max(5, Math.min(18, base + Math.sqrt(Math.max(1, node.plays)) * 0.8));
 }
 
+function updateGraphSubtitle() {
+  const labels = Object.fromEntries(STATS_PERIODS);
+  const recommended = graphNodes.filter((node) => node.recommended).length;
+  graphSubtitle.textContent =
+    `${graphNodes.length} nodos · ${graphEdges.length} relaciones · ${labels[graphPeriod] || graphPeriod}` +
+    (recommended ? ` · ${recommended} sugerencias` : "");
+}
+
+function graphNodeColors(node) {
+  return graphColors[node.type] || graphColors.track;
+}
+
+function mergeGraphExtras(data) {
+  if (!Array.isArray(data?.nodes) || data.nodes.length === 0) return;
+  const existing = new Map(graphNodes.map((node) => [node.id, node]));
+  const added = [];
+  for (const node of data.nodes) {
+    if (existing.has(node.id)) continue;
+    const edge = (data.edges || []).find((item) => item.target === node.id);
+    const anchor = edge ? existing.get(edge.source) : null;
+    const angle = ((graphHash(node.id) % 360) * Math.PI) / 180;
+    const distance = anchor ? 100 + (graphHash(node.id + "r") % 50) : 140;
+    const item = {
+      ...node,
+      x: anchor ? anchor.x + Math.cos(angle) * distance : Math.cos(angle) * distance,
+      y: anchor ? anchor.y + Math.sin(angle) * distance : Math.sin(angle) * distance,
+      vx: 0,
+      vy: 0,
+      radius: graphNodeRadius(node),
+      color: graphNodeColors(node),
+    };
+    existing.set(item.id, item);
+    graphNodes.push(item);
+    added.push(item);
+  }
+  for (const edge of data.edges || []) {
+    const sourceNode = existing.get(edge.source);
+    const targetNode = existing.get(edge.target);
+    if (!sourceNode || !targetNode) continue;
+    if (graphEdges.some((item) => item.source === edge.source && item.target === edge.target)) {
+      continue;
+    }
+    graphEdges.push({ ...edge, sourceNode, targetNode });
+  }
+  if (added.length) {
+    graphSelected = graphNodes.some((node) => node.id === graphSelected)
+      ? graphSelected
+      : null;
+    updateGraphSubtitle();
+    renderGraphDetail();
+  }
+}
+
+async function loadGraphExtras() {
+  if (graphRelatedBusy) return;
+  if (graphRelatedAt && Date.now() - graphRelatedAt < 60000) return;
+  graphRelatedBusy = true;
+  try {
+    const response = await api(
+      `/api/graph/related?period=${encodeURIComponent(graphPeriod)}`,
+    );
+    if (!response.ok) return;
+    const data = await response.json();
+    if (data.available) mergeGraphExtras(data);
+    graphRelatedAt = Date.now();
+  } catch {
+    // Offline: the local map stays exactly as it is.
+  } finally {
+    graphRelatedBusy = false;
+  }
+}
+
 function setupGraph(data) {
   resizeGraph();
   const previous = new Map(graphNodes.map((node) => [node.id, node]));
@@ -2399,8 +2757,7 @@ function setupGraph(data) {
     .filter((edge) => edge.sourceNode && edge.targetNode);
   graphSelected = graphNodes.some((node) => node.id === graphSelected) ? graphSelected : null;
   graphHover = null;
-  const labels = Object.fromEntries(STATS_PERIODS);
-  graphSubtitle.textContent = `${graphNodes.length} nodos · ${graphEdges.length} relaciones · ${labels[graphPeriod] || graphPeriod}`;
+  updateGraphSubtitle();
   renderGraphDetail();
 }
 
@@ -2416,6 +2773,7 @@ async function loadGraph(force = false) {
     }
     graphLoadedAt = Date.now();
     setupGraph(await response.json());
+    loadGraphExtras();
   } catch {
     graphSubtitle.textContent = "No se pudo cargar el mapa";
   } finally {
@@ -2490,6 +2848,24 @@ function renderGraphDetail() {
       legend.append(item);
     }
     graphDetail.append(legend);
+    const recommended = graphNodes.filter((node) => node.recommended).slice(0, 8);
+    if (recommended.length) {
+      const recHeading = document.createElement("h4");
+      recHeading.textContent = "Recomendaciones";
+      graphDetail.append(recHeading);
+      const recList = document.createElement("div");
+      recList.className = "graph-neighbors";
+      for (const item of recommended) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "graph-neighbor graph-neighbor-rec";
+        button.textContent = `✦ ${item.label}`;
+        button.title = item.reason || "Sugerencia del mapa";
+        button.addEventListener("click", () => selectGraphNode(item));
+        recList.append(button);
+      }
+      graphDetail.append(recList);
+    }
     return;
   }
 
@@ -2506,6 +2882,12 @@ function renderGraphDetail() {
   sub.className = "graph-detail-sub";
   sub.textContent = graphTypeLabels[node.type] || node.type;
   graphDetail.append(title, sub);
+  if (node.recommended) {
+    const badge = document.createElement("p");
+    badge.className = "graph-recommended";
+    badge.textContent = `✦ ${node.reason || "Sugerencia del mapa"}`;
+    graphDetail.append(badge);
+  }
 
   const facts = document.createElement("div");
   facts.className = "graph-detail-facts";
@@ -2641,11 +3023,16 @@ function graphDraw() {
     context.fill();
     context.globalAlpha = selected || hovered ? 1 : 0.75;
     context.strokeStyle = selected ? "#ffffff" : node.color;
-    context.lineWidth = (selected ? 2.2 : 1) / scale;
+    context.lineWidth = (selected ? 2.2 : 1.1) / scale;
+    context.setLineDash(node.recommended ? [3 / scale, 3 / scale] : []);
     context.stroke();
+    context.setLineDash([]);
 
     const showLabel =
-        selected || hovered || graphWidth >= 900 || (node.plays || 0) >= 8;
+      selected ||
+      hovered ||
+      node.type === "artist" ||
+      (scale > 1.15 && (node.plays || 0) >= 8);
     if (scale > 0.58 && showLabel) {
       context.globalAlpha = dim ? 0.24 : 0.92;
       context.fillStyle = "#e7edf3";
@@ -2703,7 +3090,7 @@ graphCanvas.addEventListener("pointermove", (event) => {
   graphHover = node;
   if (node) {
     graphTip.hidden = false;
-    graphTip.textContent = `${node.label} · ${node.plays || 0} reproducciones`;
+    graphTip.textContent = `${node.recommended ? "✦ " : ""}${node.label} · ${node.reason || `${node.plays || 0} reproducciones`}`;
     graphTip.style.left = `${position.screenX + 12}px`;
     graphTip.style.top = `${position.screenY + 12}px`;
   } else {
@@ -2748,6 +3135,9 @@ graphCanvas.addEventListener(
 /* ---------- Player: control the active device from the visualizer ---------- */
 
 let playerSeen = "";
+let playerDevicesSeen = "";
+let playerDevicePending = "";
+let playerDevicePendingAt = 0;
 let playerLyricsSeen = "";
 let playerTab = "album";
 let playerModeActive = false;
@@ -3073,6 +3463,63 @@ function updatePlayerEngine() {
   }
 }
 
+function renderPlayerDevices(activeDevice) {
+  const devices = Array.isArray(playerData?.devices) ? playerData.devices : [];
+  const activeId = String(activeDevice?.id || "");
+  if (playerDevicePending) {
+    const pending = devices.find(
+      (device) => String(device.id || "") === playerDevicePending,
+    );
+    if (!pending || pending.is_active || Date.now() - playerDevicePendingAt > 8000) {
+      playerDevicePending = "";
+    }
+  }
+  if (document.activeElement === playerDeviceSelect) return;
+  const signature = [
+    activeId,
+    playerDevicePending,
+    ...devices.map((device) => `${device.id || ""}:${device.name}:${device.is_active ? 1 : 0}`),
+  ].join("|");
+  if (signature === playerDevicesSeen) return;
+  playerDevicesSeen = signature;
+  playerDeviceSelect.textContent = "";
+
+  if (devices.length === 0) {
+    const option = document.createElement("option");
+    option.value = "";
+    option.textContent = "Sin dispositivos · actualiza";
+    playerDeviceSelect.append(option);
+    playerDeviceSelect.disabled = true;
+    return;
+  }
+
+  const current = devices.find((device) => String(device.id || "") === activeId);
+  if (!current && activeId && activeDevice?.name) {
+    const option = document.createElement("option");
+    option.value = activeId;
+    option.textContent = `${activeDevice.name} · activo`;
+    playerDeviceSelect.append(option);
+  }
+  for (const device of devices) {
+    const id = String(device.id || "");
+    const option = document.createElement("option");
+    option.value = id;
+    const kind = device.kind ? ` · ${device.kind}` : "";
+    option.textContent = `${device.name}${device.is_active ? " · activo" : ""}${kind}`;
+    option.disabled = !id;
+    if ((activeId && id === activeId) || (!activeId && device.is_active)) {
+      option.selected = true;
+    }
+    playerDeviceSelect.append(option);
+  }
+  if (playerDevicePending) {
+    playerDeviceSelect.value = playerDevicePending;
+    playerDeviceSelect.disabled = true;
+  } else {
+    playerDeviceSelect.disabled = false;
+  }
+}
+
 function renderPlayer(data) {
   if (config.mode !== "player") return;
   const state = data?.state || {};
@@ -3091,12 +3538,27 @@ function renderPlayer(data) {
   playerAlbum.textContent = albumName
     ? `Disco: ${albumName}${albumYear ? ` · ${albumYear}` : ""}`
     : "";
-  playerDeviceName.textContent = device?.name
-    ? `SONANDO EN ${device.name}`
-    : "SONANDO";
-  playerDevice.textContent = device?.name
-    ? `Controla ${device.name} sin cambiar de dispositivo`
-    : "Controla la música sin cambiar el dispositivo donde suena";
+  const pendingDeviceName = playerDevicePending
+    ? playerData?.devices?.find(
+        (item) => String(item.id || "") === playerDevicePending,
+      )?.name
+    : "";
+  playerDeviceName.textContent = pendingDeviceName
+    ? `CAMBIANDO A ${pendingDeviceName.toUpperCase()}`
+    : device?.name
+      ? `SONANDO EN ${device.name}`
+      : "SONANDO";
+  const pendingName = playerDevicePending
+    ? playerData?.devices?.find(
+        (item) => String(item.id || "") === playerDevicePending,
+      )?.name
+    : "";
+  playerDevice.textContent = pendingName
+    ? `Cambiando la reproducción a ${pendingName}…`
+    : device?.name
+      ? `Sonando en ${device.name}. Elige otro dispositivo para mover la reproducción.`
+      : "Elige dónde suena la música; la cola y la letra se quedan aquí.";
+  renderPlayerDevices(device);
   updatePlayerEngine();
 
   const cover =
@@ -3155,6 +3617,31 @@ playerTabQueue.addEventListener("click", () => {
   renderPlayerList();
 });
 $("#player-refresh").addEventListener("click", () => requestPlayer(true));
+playerDeviceRefresh.addEventListener("click", () => {
+  playerDevicesSeen = "";
+  requestPlayer(true);
+});
+playerDeviceSelect.addEventListener("change", () => {
+  const devices = Array.isArray(playerData?.devices) ? playerData.devices : [];
+  const device = devices.find(
+    (item) => String(item.id || "") === playerDeviceSelect.value,
+  );
+  if (!device?.id) return;
+  playerDevicePending = device.id;
+  playerDevicePendingAt = Date.now();
+  playerDevicesSeen = "";
+  playerDeviceSelect.disabled = true;
+  playerDevice.textContent = `Cambiando la reproducción a ${device.name}…`;
+  sendCommand({
+    action: "transfer",
+    device_id: device.id,
+    device_name: device.name,
+  });
+  window.setTimeout(() => {
+    playerDevicesSeen = "";
+    requestPlayer(true);
+  }, 1800);
+});
 playerToggle.addEventListener("click", () => {
   sendCommand({ action: snapshot?.is_playing ? "pause" : "play" });
 });
@@ -3243,6 +3730,7 @@ function render(data) {
     requestFallbackLyrics(state);
   }
   if (config.mode === "bilingual") renderBilingual();
+  if (config.mode === "flow") renderFlow();
 }
 
 async function poll() {
@@ -3437,6 +3925,10 @@ function animate(now) {
     graphLoop(dt);
   }
 
+  if (config.mode === "flow" && snapshot) {
+    updateFlowActive(pickLyrics(snapshot));
+  }
+
   if (config.mode === "minimal") {
     drawMinimalFlow(now, dt);
     const spin = beat
@@ -3567,6 +4059,13 @@ function applyConfig() {
       resizeGraph();
       loadGraph();
     });
+  }
+  const inFlow = config.mode === "flow";
+  flowPanel.hidden = !inFlow;
+  if (inFlow) {
+    renderFlow();
+  } else {
+    clearFlowVideo();
   }
   lyricsPanel.hidden = !config.showLyrics;
   statsPanel.hidden = config.mode !== "stats";
@@ -3715,6 +4214,62 @@ lyricsTranslate.addEventListener("click", toggleTranslation);
 playerLyricsTranslate.addEventListener("click", toggleTranslation);
 lyricsRomaji.addEventListener("click", toggleRomanization);
 playerLyricsRomaji.addEventListener("click", toggleRomanization);
+flowVideoToggle.addEventListener("click", () => {
+  config.flowVideo = !config.flowVideo;
+  saveConfig();
+  clearFlowVideo();
+  syncFlowVideoButton();
+  renderFlow();
+});
+flowTarget.addEventListener("change", () => {
+  config.translateTarget = flowTarget.value;
+  translateTarget.value = flowTarget.value;
+  bilingualTargetSelect.value = flowTarget.value;
+  flowSignature = "";
+  flowTranslationKey = "";
+  saveConfig();
+  renderFlow();
+});
+flowVideoPref?.addEventListener("change", () => {
+  config.flowVideo = flowVideoPref.checked;
+  saveConfig();
+  clearFlowVideo();
+  syncFlowVideoButton();
+  if (config.mode === "flow") renderFlow();
+});
+window.addEventListener("message", (event) => {
+  if (config.mode !== "flow") return;
+  if (
+    !event.origin.includes("youtube.com") &&
+    !event.origin.includes("youtube-nocookie.com")
+  ) {
+    return;
+  }
+  let data = null;
+  try {
+    data = JSON.parse(event.data);
+  } catch {
+    return;
+  }
+  if (!data || data.id !== flowFrameId) return;
+  if (data.event === "onReady") {
+    flowVideoState = "ready";
+    renderFlow();
+    return;
+  }
+  if (data.event !== "onError") return;
+  flowCandidateIndex += 1;
+  if (flowCandidateIndex < flowCandidates.length) {
+    flowVideoState = "loading";
+    loadFlowFrame(flowCandidates[flowCandidateIndex]);
+  } else {
+    flowVideoState = "none";
+    const frame = flowVideo.querySelector("iframe");
+    if (frame) frame.remove();
+    flowFrameId = "";
+    renderFlow();
+  }
+});
 
 bilingualTargetSelect.addEventListener("change", () => {
   config.translateTarget = bilingualTargetSelect.value;
@@ -3820,6 +4375,11 @@ window.addEventListener("keydown", (event) => {
   }
   if (event.key === "0" && MODES[9]) {
     setMode(MODES[9].id);
+    return;
+  }
+  if (event.key === "y" || event.key === "Y") {
+    const flow = MODES.find((entry) => entry.id === "flow");
+    if (flow) setMode(flow.id);
     return;
   }
   const index = Number(event.key) - 1;

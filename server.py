@@ -38,8 +38,9 @@ import related
 import spotatui_info
 import stats
 import translate
+import video
 
-VERSION = "0.17.0"
+VERSION = "0.18.0"
 BRIDGE_VERSION = 1
 
 ROOT = Path(__file__).resolve().parent
@@ -89,6 +90,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "translateTarget": "es",
     "fontFamily": "inter",
     "fontScale": 1.0,
+    "flowVideo": True,
     "offsets": {},
 }
 MODES = {
@@ -101,6 +103,8 @@ MODES = {
     "discover",
     "player",
     "bilingual",
+    "graph",
+    "flow",
 }
 LYRICS_SOURCES = {"auto", "lrclib", "netease", "genius", "lyrics.ovh"}
 FONT_FAMILIES = {"inter", "system", "serif", "mono", "rounded", "humanist"}
@@ -156,7 +160,7 @@ def _sanitize_config(raw: Any) -> dict[str, Any]:
         except (TypeError, ValueError):
             continue
         config[key] = max(low, min(high, value))
-    for key in ("showLyrics", "effects", "tempo", "externalLyrics"):
+    for key in ("showLyrics", "effects", "tempo", "externalLyrics", "flowVideo"):
         if isinstance(raw.get(key), bool):
             config[key] = raw[key]
     if raw.get("lyricsSource") in LYRICS_SOURCES:
@@ -587,6 +591,48 @@ class Handler(BaseHTTPRequestHandler):
                 return
             _json_response(self, 200, payload)
             return
+        if path == "/api/video":
+            query = parse_qs(parsed.query)
+            title = query.get("title", [""])[0].strip()[:200]
+            artist = query.get("artist", [""])[0].strip()[:200]
+            if not title:
+                _json_response(self, 400, {"error": "title is required"})
+                return
+            found = video.lookup(artist, title)
+            _json_response(
+                self,
+                200,
+                {"available": bool(found), "video": found},
+            )
+            return
+        if path == "/api/graph/related":
+            period = parse_qs(parsed.query).get("period", ["30d"])[0]
+            if period not in stats.PERIODS:
+                _json_response(self, 400, {"error": "unsupported period"})
+                return
+            try:
+                with STATS_LOCK:
+                    stats.refresh()
+                    overview = insights.overview(
+                        period,
+                        names=read_context_names(),
+                        images=read_context_images(),
+                    )
+                seeds = [
+                    artist["name"]
+                    for artist in overview.get("artists", [])
+                    if artist.get("name")
+                ][: related.MAX_SEEDS]
+                found = related.for_artists(seeds)
+                payload = graph.related(found)
+            except Exception as error:
+                _json_response(self, 500, {"error": str(error)})
+                return
+            payload["period"] = period
+            payload["seeds"] = seeds
+            payload["available"] = bool(payload.get("nodes"))
+            _json_response(self, 200, payload)
+            return
         if path == "/api/insights/related":
             period = parse_qs(parsed.query).get("period", ["30d"])[0]
             if period not in stats.PERIODS:
@@ -993,6 +1039,7 @@ ALLOWED_COMMANDS = {
     "shuffle",
     "repeat",
     "play_uri",
+    "transfer",
     "refresh_player",
 }
 MAX_SONGS = 100
@@ -1058,12 +1105,39 @@ def _clean_player(raw: Any) -> dict[str, Any]:
                 "total_tracks": max(0, int(album.get("total_tracks") or 0)),
                 "tracks": cleaned_tracks,
             }
+    devices = raw.get("devices")
+    if not isinstance(devices, list):
+        devices = []
+    cleaned_devices = []
+    for item in devices[:50]:
+        if not isinstance(item, dict):
+            continue
+        name = _clean_text(item.get("name"), 120)
+        if not name:
+            continue
+        volume = item.get("volume_percent")
+        try:
+            volume = int(volume) if volume is not None else None
+        except (TypeError, ValueError):
+            volume = None
+        cleaned_devices.append(
+            {
+                "id": _clean_text(item.get("id"), 300),
+                "name": name,
+                "kind": _clean_text(item.get("kind"), 40),
+                "is_active": bool(item.get("is_active")),
+                "volume_percent": (
+                    max(0, min(100, volume)) if isinstance(volume, int) else None
+                ),
+            }
+        )
     return {
         "queue": {
             "current": _clean_song(queue.get("current")),
             "items": cleaned_items,
         },
         "album": cleaned_album,
+        "devices": cleaned_devices,
         "updated_at_ms": int(time.time() * 1000),
     }
 
@@ -1103,6 +1177,14 @@ def _validate_command(raw: Any) -> dict[str, Any]:
         if not uri.startswith("spotify:") or any(char.isspace() for char in uri):
             raise ValueError("uri must be a spotify uri")
         command["uri"] = uri
+    elif action == "transfer":
+        device_id = _clean_text(raw.get("device_id"), 300)
+        if not device_id or any(char.isspace() for char in device_id):
+            raise ValueError("device_id must be a non-empty identifier")
+        command["device_id"] = device_id
+        device_name = _clean_text(raw.get("device_name"), 120)
+        if device_name:
+            command["device_name"] = device_name
     return command
 
 

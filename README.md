@@ -69,11 +69,12 @@ El modo **Portada + letra** es el predeterminado y se recuerda la última elecci
 | Minimalista | Disco girando sobre un fondo psicodélico en flujo |
 | Estadísticas | Tu historial: tiempo, tops, rachas, horas y recap |
 | Descubrir | Redescubre, joyas ocultas, artistas nuevos y afinidades |
-| Reproductor | Disco actual, cola y controles sin cambiar de dispositivo |
+| Reproductor | Disco actual, cola, controles y dispositivo de salida |
 | Traducción | Letra original y traducida, línea a línea |
 | Mapa | Artistas, discos, pistas y listas conectados |
+| Flow | Letra enorme, traducción pequeña y vídeo de YouTube de fondo |
 
-Cambia de modo con el selector de la cabecera, con las teclas `1`–`9` o `0`, o desde
+Cambia de modo con el selector de la cabecera, con las teclas `1`–`9`, `0` o `Y`, o desde
 **Ajustes** (⚙ o `S`). Allí también puedes fijar cuántas líneas de letra se
 muestran, el desfase de la letra, la intensidad de los efectos, desactivarlos y
 ocultar la letra (`L` alterna). `[` y `]` corrigen el desfase sin abrir Ajustes;
@@ -218,15 +219,37 @@ El modo **Mapa** dibuja tu historial como un grafo interactivo:
   ver imagen, reproducciones, tiempo, artistas y relaciones.
 - Los nodos relacionados se pueden abrir desde el panel lateral.
 - Cambia el periodo (7 días, 30, mes, año o todo) sin salir del mapa.
+- **Recomendaciones dentro del mapa**: los nodos con anillo discontinuo son
+  pistas redescubiertas, joyas ocultas o artistas nuevos de tu historial. Si
+  hay red, el mapa añade además **artistas relacionados** de Deezer y los une con
+  el artista del que salen. El panel lateral explica el motivo de cada sugerencia.
 
 Se calcula en local con `/api/graph`; no consulta Spotify ni la biblioteca
-completa.
+completa. Solo los artistas relacionados usan Deezer, y el mapa local aparece
+primero aunque esa consulta falle.
+
+## Flow
+
+El modo **Flow** está pensado para probar la letra grande con traducción:
+
+- La letra original ocupa el centro con un tamaño grande; debajo, la traducción
+  al idioma elegido aparece más pequeña y sincronizada, línea a línea.
+- El botón **Vídeo** busca un vídeo de YouTube con la canción y la letra y lo
+  pone de fondo, **silenciado**, sin controles y sin capturar audio. Si el vídeo
+  no permite incrustarse, se prueban otros resultados y, si ninguno sirve, queda
+  la carátula desenfocada como fondo.
+- Puedes cambiar el idioma de la traducción desde la cabecera de Flow.
+- La traducción se pide al entrar en el modo o al cambiar de canción; no hay
+  traducción automática en los demás modos.
 
 ## Reproductor
 
-El modo **Reproductor** controla la reproducción activa sin transferirla a otro
-dispositivo:
+El modo **Reproductor** controla la reproducción activa y permite elegir dónde
+suena:
 
+- Desplegable **Reproducir en** en la parte izquierda con los dispositivos de
+  Spotify Connect que ve Spotatui. Al elegir otro, se transfiere la reproducción
+  con `transfer_playback` y el botón de actualizar vuelve a pedir la lista.
 - Muestra la canción, artistas, **disco actual**, carátula y el dispositivo donde
   está sonando, además del motor de Spotatui (`LIBRESPOT` o `SOLOIST · LOSSLESS`).
 - Botones de **anterior, reproducir/pausar y siguiente**, barra de posición,
@@ -236,14 +259,15 @@ dispositivo:
   sincronizada, se usa la secuencia de tiempos para aproximar el resaltado.
 - Pestaña **Disco actual** con las pistas del álbum (de la biblioteca de Spotatui
   o reconstruidas desde la cola) y pestaña **Cola** con lo que viene.
-- Pulsar una pista la reproduce en el dispositivo activo con `play_uri`; no se
-  abre ningún selector de dispositivos ni se mueve la reproducción de equipo.
+- Pulsar una pista la reproduce en el dispositivo activo con `play_uri`; para
+  mover la reproducción a otro equipo se usa el desplegable superior.
 - La web envía órdenes al servidor local y el plugin las recoge en su siguiente
   actualización de estado. Si Spotatui está cerrado, las órdenes caducan a los
   20 segundos.
 
 El control requiere la versión del plugin incluida en este repositorio: reinicia
-Spotatui una vez después de instalar o actualizar.
+Spotatui una vez después de instalar o actualizar. Si el desplegable aparece sin
+dispositivos, pulsa ↻ para pedir la lista otra vez.
 
 ## Descubrir y recomendaciones
 

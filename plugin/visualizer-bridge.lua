@@ -338,7 +338,7 @@ publish_player = function()
     )
   end
 
-  local pending = 2
+  local pending = 3
   local function done()
     pending = pending - 1
     if pending == 0 then finish() end
@@ -362,6 +362,13 @@ publish_player = function()
   spotatui.get_saved_albums(function(albums, err)
     if not err and albums then
       saved = albums
+    end
+    done()
+  end)
+
+  spotatui.get_devices(function(devices, err)
+    if not err and type(devices) == "table" then
+      payload.devices = devices
     end
     done()
   end)
@@ -393,6 +400,15 @@ local function run_commands(response)
       local played, play_err = pcall(spotatui.play_uri, command.uri)
       if not played then
         spotatui.log("visualizer bridge: play_uri failed: " .. tostring(play_err))
+      end
+    elseif action == "transfer" then
+      local moved, move_err = pcall(spotatui.transfer_playback, command.device_id)
+      if not moved then
+        spotatui.log("visualizer bridge: transfer failed: " .. tostring(move_err))
+      else
+        spotatui.set_timeout(1200, function()
+          publish_player()
+        end)
       end
     elseif action == "refresh_player" then
       publish_player()

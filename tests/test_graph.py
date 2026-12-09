@@ -72,6 +72,37 @@ class GraphTests(unittest.TestCase):
         self.assertNotIn("Podcast", labels)
         self.assertNotIn("Podcast", {node.get("album") for node in data["nodes"]})
 
+    def test_graph_includes_local_recommendations(self):
+        data = graph.build("all", now=NOW)
+        recommended = [node for node in data["nodes"] if node.get("recommended")]
+        self.assertTrue(recommended)
+        labels = {node["label"] for node in recommended}
+        self.assertIn("Old Gem", labels)
+        old_gem = next(node for node in recommended if node["label"] == "Old Gem")
+        self.assertEqual(old_gem["type"], "track")
+        self.assertIn("una vez", old_gem["reason"])
+        ids = {node["id"] for node in data["nodes"]}
+        self.assertTrue(
+            all(
+                edge["source"] in ids and edge["target"] in ids
+                for edge in data["edges"]
+            )
+        )
+
+    def test_related_results_are_connected_to_their_seed(self):
+        nodes = graph.related(
+            [
+                {"name": "Nueva Artista", "seed": "Artist One", "image_url": "https://x/y.jpg"},
+                {"name": "Nueva Artista", "seed": "Artist Two"},
+            ]
+        )
+        self.assertEqual(len(nodes["nodes"]), 1)
+        node = nodes["nodes"][0]
+        self.assertTrue(node["recommended"])
+        self.assertEqual(node["reason"], "Relacionado con Artist One")
+        self.assertEqual(nodes["edges"][0]["source"], "artist:artist one")
+        self.assertEqual(nodes["edges"][0]["kind"], "related")
+
     def test_unknown_period_is_rejected(self):
         with self.assertRaises(ValueError):
             graph.build("decade", now=NOW)

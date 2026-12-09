@@ -57,6 +57,7 @@ anima a partir de ellos.
 - [x] Explicar cada recomendación de Descubrir con una razón visible.
 - [x] Caché en disco de traducciones y preservación de cabeceras de sección.
 - [x] Mapa musical interactivo con artistas, álbumes, pistas y contextos.
+- [x] Recomendaciones dentro del mapa: pistas redescubiertas, joyas ocultas y artistas relacionados.
 - [x] Tipografía configurable y escalado automático por pantalla.
 - [x] Calendario anual de escuchas en Estadísticas.
 
@@ -68,6 +69,8 @@ anima a partir de ellos.
 - [x] Letra en el reproductor, debajo del disco y del volumen, con línea actual resaltada.
 - [x] Elegir una pista de la cola o del disco con `play_uri` sin cambiar de dispositivo.
 - [x] Pestañas Disco actual / Cola y dispositivo activo visible.
+- [x] Desplegable **Reproducir en** para transferir la reproducción a otro dispositivo Connect.
+- [x] Lista de dispositivos enviada por el plugin con `get_devices`.
 - [ ] Lista completa del disco aunque no esté guardado (búsqueda por álbum en Spotatui).
 - [ ] Reordenar la cola o quitar pistas (la API del plugin aún no lo expone).
 - [ ] Búsqueda dentro del álbum y salto por número de pista.
@@ -81,6 +84,7 @@ anima a partir de ellos.
 - [x] Traducción de letra bajo demanda con botón y conservación de tiempos.
 - [x] Pantalla bilingüe con original y traducción sincronizadas y alineadas.
 - [x] Romaji/transliteración de japonés y otros alfabetos.
+- [x] Modo **Flow**: letra grande, traducción pequeña y vídeo de YouTube silenciado de fondo.
 - [ ] Fase de beat y pulso alineado, no solo tempo.
 - [ ] Precisión de BPM medida sobre un set con tempo conocido.
 
@@ -88,6 +92,7 @@ anima a partir de ellos.
 
 - [ ] Paleta con roles y contraste APCA.
 - [ ] Transiciones OKLCH y fondo mesh.
+- [x] Flow con vídeo/portada desenfocada y tipografía adaptable.
 - [x] Minimalista como disco girando y fondo psicodélico en flujo.
 - [ ] Modo shader experimental (Shadertoy / GLava) con presupuesto de rendimiento.
 - [ ] Butterchurn opcional con analizador sintético.

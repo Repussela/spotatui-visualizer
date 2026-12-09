@@ -87,6 +87,8 @@ class BridgeServerTests(unittest.TestCase):
             "/api/player",
             "/api/lyrics?artist=A&title=B",
             "/api/graph?period=30d",
+            "/api/graph/related?period=30d",
+            "/api/video?title=Song&artist=Artist",
         ):
             with self.subTest(path=path):
                 with self.assertRaises(HTTPError) as raised:
@@ -332,6 +334,7 @@ class BridgeServerTests(unittest.TestCase):
                     "lyricsSource": "genius",
                     "fontFamily": "serif",
                     "fontScale": 1.2,
+                    "flowVideo": False,
                 }
                 with self.post("/api/config", saved) as response:
                     stored = json.load(response)["config"]
@@ -340,6 +343,7 @@ class BridgeServerTests(unittest.TestCase):
                 self.assertEqual(stored["lyricsSource"], "genius")
                 self.assertEqual(stored["fontFamily"], "serif")
                 self.assertEqual(stored["fontScale"], 1.2)
+                self.assertFalse(stored["flowVideo"])
                 with self.post(
                     "/api/config", {"lyricsSource": "not-a-source"}
                 ) as response:
@@ -511,6 +515,49 @@ class BridgeServerTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, 400)
         raised.exception.close()
 
+    def test_graph_related_endpoint_merges_extra_artists(self):
+        overview = {"artists": [{"name": "Diego 900"}, {"name": "Nsqk"}]}
+        nodes = {
+            "nodes": [{"id": "artist:l'haine", "type": "artist", "label": "L'haine", "recommended": True}],
+            "edges": [
+                {"source": "artist:diego 900", "target": "artist:l'haine", "kind": "related", "weight": 1}
+            ],
+        }
+        with mock.patch.object(server.stats, "refresh", return_value=0), mock.patch.object(
+            server.insights, "overview", return_value=overview
+        ), mock.patch.object(
+            server.related, "for_artists", return_value=[{"name": "L'haine", "seed": "Diego 900"}]
+        ) as lookup, mock.patch.object(
+            server.graph, "related", return_value=nodes
+        ):
+            with self.get("/api/graph/related?period=30d") as response:
+                payload = json.load(response)
+        self.assertTrue(payload["available"])
+        self.assertEqual(payload["nodes"][0]["label"], "L'haine")
+        self.assertEqual(payload["seeds"], ["Diego 900", "Nsqk"])
+        lookup.assert_called_once_with(["Diego 900", "Nsqk"])
+        with self.assertRaises(HTTPError) as raised:
+            self.get("/api/graph/related?period=decade")
+        self.assertEqual(raised.exception.code, 400)
+        raised.exception.close()
+
+    def test_video_endpoint(self):
+        found = {
+            "id": "AAAAAAAAAAA",
+            "embed_url": "https://www.youtube-nocookie.com/embed/AAAAAAAAAAA?mute=1",
+            "candidates": [],
+        }
+        with mock.patch.object(server.video, "lookup", return_value=found) as lookup:
+            with self.get("/api/video?title=Song&artist=Artist") as response:
+                payload = json.load(response)
+        self.assertTrue(payload["available"])
+        self.assertEqual(payload["video"]["id"], "AAAAAAAAAAA")
+        lookup.assert_called_once_with("Artist", "Song")
+        with self.assertRaises(HTTPError) as raised:
+            self.get("/api/video?title=")
+        self.assertEqual(raised.exception.code, 400)
+        raised.exception.close()
+
     def test_insights_endpoint_and_export(self):
         overview = {
             "contexts": [{"label": "Mi lista", "plays": 3, "ms": 600000, "image_url": None}],
@@ -599,6 +646,26 @@ class BridgeServerTests(unittest.TestCase):
         with self.post("/api/state", self.state_payload()) as response:
             self.assertEqual(json.load(response)["commands"], [])
 
+    def test_transfer_command_targets_a_device(self):
+        with self.post(
+            "/api/command",
+            {"action": "transfer", "device_id": "dev-1", "device_name": "Cocina"},
+        ) as response:
+            self.assertTrue(json.load(response)["ok"])
+        with self.post("/api/state", self.state_payload()) as response:
+            commands = json.load(response)["commands"]
+        self.assertEqual(commands[0]["action"], "transfer")
+        self.assertEqual(commands[0]["device_id"], "dev-1")
+        self.assertEqual(commands[0]["device_name"], "Cocina")
+        for payload in (
+            {"action": "transfer"},
+            {"action": "transfer", "device_id": "bad id"},
+        ):
+            with self.assertRaises(HTTPError) as raised:
+                self.post("/api/command", payload)
+            self.assertEqual(raised.exception.code, 400)
+            raised.exception.close()
+
     def test_shuffle_and_repeat_commands(self):
         with self.post("/api/command", {"action": "shuffle", "on": True}) as response:
             self.assertTrue(json.load(response)["ok"])
@@ -673,6 +740,11 @@ class BridgeServerTests(unittest.TestCase):
                     {"uri": "spotify:track:two", "title": "Two", "track_number": 2},
                 ],
             },
+            "devices": [
+                {"id": "dev-1", "name": "Cocina", "kind": "speaker", "is_active": True, "volume_percent": 40},
+                {"id": "dev-2", "name": "Portátil", "kind": "computer", "is_active": False},
+                {"id": "", "name": "", "kind": "speaker", "is_active": False},
+            ],
         }
         with self.post("/api/player", payload) as response:
             stored = json.load(response)
@@ -684,6 +756,12 @@ class BridgeServerTests(unittest.TestCase):
         self.assertEqual(len(player["album"]["tracks"]), 2)
         self.assertEqual(player["queue"]["current"]["title"], "One")
         self.assertEqual(len(player["queue"]["items"]), 1)
+        self.assertEqual(
+            [device["name"] for device in player["devices"]],
+            ["Cocina", "Portátil"],
+        )
+        self.assertTrue(player["devices"][0]["is_active"])
+        self.assertEqual(player["devices"][0]["volume_percent"], 40)
         with self.assertRaises(HTTPError) as raised:
             self.post("/api/player", ["not", "an", "object"])
         self.assertEqual(raised.exception.code, 400)
