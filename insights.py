@@ -269,21 +269,27 @@ def recommendations(period: str = "30d", now: Any = None) -> dict[str, Any]:
             [TOGETHER_LIMIT],
         ).fetchall()
 
-    def rows(items):
-        return [
-            {
+    def rows(items, reason=None):
+        result = []
+        for row in items:
+            item = {
                 "name": row["title"],
                 "artists": _text_list(row["artists"]),
                 "plays": int(row["plays"]),
                 "ms": int(row["ms"]),
                 "last_played": stats._iso_local(row["last"]),
             }
-            for row in items
-        ]
+            if reason:
+                item["reason"] = reason(row)
+            result.append(item)
+        return result
 
     return {
         "period": period,
-        "rediscover": rows(rediscover),
+        "rediscover": rows(
+            rediscover,
+            lambda row: f"Sin sonar desde {stats._iso_local(row['last'])[:10]}",
+        ),
         "rediscover_window_days": rediscover_days,
         "deep_cuts": [
             {
@@ -291,6 +297,7 @@ def recommendations(period: str = "30d", now: Any = None) -> dict[str, Any]:
                 "artists": _text_list(row["artists"]),
                 "first_played": stats._iso_local(row["first"]),
                 "last_played": stats._iso_local(row["last"]),
+                "reason": "Solo la has escuchado una vez",
             }
             for row in deep_cuts
         ],
@@ -299,6 +306,7 @@ def recommendations(period: str = "30d", now: Any = None) -> dict[str, Any]:
                 "name": row["name"],
                 "plays": int(row["plays"]),
                 "first_played": stats._iso_local(row["first"]),
+                "reason": f"Primera escucha el {stats._iso_local(row['first'])[:10]}",
             }
             for row in new_artists
         ],
@@ -307,6 +315,7 @@ def recommendations(period: str = "30d", now: Any = None) -> dict[str, Any]:
                 "left": row["left_name"],
                 "right": row["right_name"],
                 "score": int(row["score"]),
+                "reason": f"Coinciden en {int(row['score'])} pistas",
             }
             for row in together
         ],

@@ -390,6 +390,27 @@ def refresh(path: str | Path | None = None) -> int:
             raise
 
 
+def existing_dedup_keys() -> set[str]:
+    """Return every dedup key already indexed (used by the import preview)."""
+    with _connect() as conn:
+        rows = conn.execute("SELECT dedup_key FROM listens").fetchall()
+    return {str(row["dedup_key"]) for row in rows}
+
+
+def insert_records(records: list[dict[str, Any]]) -> tuple[int, int]:
+    """Insert already-normalised records. Returns (inserted, duplicates)."""
+    inserted = 0
+    with _connect() as conn:
+        try:
+            for record in records:
+                inserted += _insert(conn, dict(record))
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+    return inserted, max(0, len(records) - inserted)
+
+
 # ---------------------------------------------------------------------------
 # Periods and time helpers
 # ---------------------------------------------------------------------------

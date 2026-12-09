@@ -7,7 +7,7 @@
     <title>Spotatui Visualizer</title>
     <link rel="icon" href="data:," />
     <meta name="viz-token" content="__VIZ_TOKEN__" />
-    <link rel="stylesheet" href="/style.css?v=46" />
+    <link rel="stylesheet" href="/style.css?v=51" />
   </head>
   <body>
     <div class="app" id="app" data-mode="cover">
@@ -71,6 +71,9 @@
             <h2>Tu música</h2>
             <div class="stats-head-actions">
               <div class="stats-periods" id="stats-periods"></div>
+              <button class="recap-button" id="import-open" type="button">
+                Importar historial
+              </button>
               <button class="recap-button" id="recap-open" type="button">
                 Ver recap
               </button>
@@ -285,6 +288,39 @@
       </div>
     </div>
 
+    <div class="import" id="import" hidden>
+      <div class="import-card" role="dialog" aria-modal="true" aria-label="Importar historial">
+        <header class="import-head">
+          <div>
+            <h2>Importar historial</h2>
+            <p class="import-lead">
+              Historial oficial de Spotify: ZIP de datos ampliados o los JSON
+              <code>StreamingHistory_*.json</code>. Se procesa en este equipo.
+            </p>
+          </div>
+          <button class="icon-button" id="import-close" aria-label="Cerrar importación">
+            ✕
+          </button>
+        </header>
+        <label class="import-drop">
+          <input id="import-files" type="file" accept=".zip,.json,application/zip,application/json" multiple />
+          <span>Seleccionar archivos</span>
+        </label>
+        <p class="import-status" id="import-status"></p>
+        <div class="import-preview" id="import-preview" hidden>
+          <div class="import-grid" id="import-grid"></div>
+          <div class="import-actions">
+            <button class="recap-button" id="import-commit" type="button">
+              Importar
+            </button>
+            <button class="recap-button" id="import-cancel" type="button">
+              Cancelar
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="settings" id="settings" hidden>
       <div class="settings-card" role="dialog" aria-modal="true" aria-label="Ajustes">
         <header class="settings-head">
@@ -377,6 +413,6 @@
       </div>
     </div>
 
-    <script src="/app.js?v=56"></script>
+    <script src="/app.js?v=62"></script>
   </body>
 </html>

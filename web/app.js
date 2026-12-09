@@ -15,6 +15,13 @@ const lyricsPanel = $("#lyrics-panel");
 const statsPanel = $("#stats-panel");
 const statsGrid = $("#stats-grid");
 const statsPeriods = $("#stats-periods");
+const importPanel = $("#import");
+const importFiles = $("#import-files");
+const importPreview = $("#import-preview");
+const importGrid = $("#import-grid");
+const importStatus = $("#import-status");
+const importCommit = $("#import-commit");
+const importCancel = $("#import-cancel");
 const discoverPanel = $("#discover-panel");
 const discoverGrid = $("#discover-grid");
 const discoverPeriods = $("#discover-periods");
@@ -116,7 +123,7 @@ const TRANSLATE_NAMES = {
 };
 
 const STORAGE_KEY = "spotatui-visualizer:config";
-const BUILD = "0.13.0 · pantalla bilingüe de letras";
+const BUILD = "0.14.0 · importación de historial y recomendaciones explicadas";
 const TOKEN = document.querySelector('meta[name="viz-token"]')?.content || "";
 
 /** Every API call carries the local token; without it the server answers 401. */
@@ -1260,14 +1267,24 @@ function statsListCard(label, items, format, artwork) {
   for (const item of items) {
     const row = document.createElement("li");
     attachThumb(row, artwork ? artwork(item) : null);
+    const text = document.createElement("span");
+    text.className = "stats-item-text";
     const name = document.createElement("span");
     name.className = "stats-item-name";
     const artists = Array.isArray(item.artists) ? item.artists.join(" · ") : "";
     name.textContent = item.name + (artists ? ` · ${artists}` : "");
+    name.title = item.reason || "";
+    text.append(name);
+    if (item.reason) {
+      const reason = document.createElement("span");
+      reason.className = "stats-item-reason";
+      reason.textContent = item.reason;
+      text.append(reason);
+    }
     const value = document.createElement("span");
     value.className = "stats-item-value";
     value.textContent = format(item);
-    row.append(name, value);
+    row.append(text, value);
     list.append(row);
   }
   card.append(list);
@@ -1621,6 +1638,7 @@ function chipsCard(label, items, format) {
     const chip = document.createElement("span");
     chip.className = "recap-badge";
     chip.textContent = format(item);
+    if (item.reason) chip.title = item.reason;
     chips.append(chip);
   }
   card.append(chips);
@@ -1896,6 +1914,192 @@ async function loadDiscover(force = false) {
     discoverBusy = false;
   }
 }
+
+/* ---------- Spotify history import ---------- */
+
+let importSession = null;
+let importBusy = false;
+
+function resetImport() {
+  importSession = null;
+  importBusy = false;
+  importFiles.value = "";
+  importPreview.hidden = true;
+  importGrid.textContent = "";
+  importStatus.textContent = "";
+  importCommit.disabled = false;
+  importCommit.textContent = "Importar";
+}
+
+function openImport() {
+  resetImport();
+  importPanel.hidden = false;
+  importFiles.focus();
+}
+
+async function cancelImportSession() {
+  if (!importSession) return;
+  const session = importSession;
+  importSession = null;
+  try {
+    await api("/api/import/cancel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session }),
+    });
+  } catch {
+    // A stale temporary folder is cleaned up by the server later.
+  }
+}
+
+function closeImport(cancel = false) {
+  if (cancel) cancelImportSession();
+  importPanel.hidden = true;
+  resetImport();
+  $("#import-open")?.focus();
+}
+
+function importCard(label, value) {
+  const card = document.createElement("div");
+  card.className = "import-card-item";
+  const name = document.createElement("span");
+  name.textContent = label;
+  const amount = document.createElement("strong");
+  amount.textContent = value;
+  card.append(name, amount);
+  return card;
+}
+
+function renderImportPreview(data) {
+  importGrid.textContent = "";
+  importGrid.append(
+    importCard("Escuchas", String(data.total ?? 0)),
+    importCard("Nuevas", String(data.importable ?? 0)),
+    importCard("Duplicadas", String(data.duplicates ?? 0)),
+    importCard("Música", String(data.music ?? 0)),
+    importCard("Episodios", String(data.episodes ?? 0)),
+    importCard("Tiempo", formatDuration(data.total_ms)),
+  );
+  const first = data.first ? data.first.slice(0, 10) : "—";
+  const last = data.last ? data.last.slice(0, 10) : "—";
+  importGrid.append(
+    importCard("Desde", first),
+    importCard("Hasta", last),
+    importCard("Artistas", String(data.unique_artists ?? 0)),
+  );
+  importPreview.hidden = false;
+  const importable = Number(data.importable) || 0;
+  importCommit.disabled = importable === 0;
+  importCommit.textContent = importable > 0 ? `Importar ${importable}` : "Nada nuevo";
+  importStatus.textContent =
+    importable > 0
+      ? `${importable} escuchas nuevas listas para añadir al historial.`
+      : "Todas las escuchas de estos archivos ya están en el historial.";
+}
+
+async function uploadImportFiles(files) {
+  if (!files.length || importBusy) return;
+  importBusy = true;
+  importPreview.hidden = true;
+  importStatus.textContent = "Subiendo archivos…";
+  let session = null;
+  try {
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index];
+      importStatus.textContent = `Subiendo ${index + 1}/${files.length}: ${file.name}`;
+      const response = await fetch(
+        `/api/import/upload${session ? `?session=${session}` : ""}`,
+        {
+          method: "POST",
+          headers: {
+            "X-Visualizer-Token": TOKEN,
+            "X-File-Name": encodeURIComponent(file.name),
+          },
+          body: file,
+        },
+      );
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error || "No se pudo subir el archivo");
+      }
+      session = (await response.json()).session;
+      importSession = session;
+      if (importPanel.hidden) return;
+    }
+    importSession = session;
+    importStatus.textContent = "Analizando el historial…";
+    const response = await api(
+      `/api/import/preview?session=${encodeURIComponent(session)}`,
+    );
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.error || "No se pudo leer el historial");
+    }
+    if (importPanel.hidden) return;
+    renderImportPreview(await response.json());
+  } catch (error) {
+    importStatus.textContent = error?.message || "Error al importar";
+    if (session) {
+      importSession = session;
+      await cancelImportSession();
+    }
+  } finally {
+    importBusy = false;
+  }
+}
+
+async function commitImport() {
+  if (!importSession || importBusy) return;
+  importBusy = true;
+  importCommit.disabled = true;
+  importStatus.textContent = "Importando…";
+  try {
+    const response = await api("/api/import/commit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session: importSession }),
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.error || "No se pudo importar");
+    }
+    const result = await response.json();
+    importSession = null;
+    importStatus.textContent = `Importadas ${result.imported} escuchas (${result.duplicates} duplicadas).`;
+    loadStats(true);
+    loadDiscover(true);
+    window.setTimeout(() => closeImport(), 1600);
+  } catch (error) {
+    importStatus.textContent = error?.message || "Error al importar";
+    importCommit.disabled = false;
+  } finally {
+    importBusy = false;
+  }
+}
+
+$("#import-open").addEventListener("click", openImport);
+$("#import-close").addEventListener("click", () => closeImport(true));
+importCancel.addEventListener("click", () => closeImport(true));
+importCommit.addEventListener("click", commitImport);
+importPanel.addEventListener("click", (event) => {
+  if (event.target === importPanel) closeImport(true);
+});
+importFiles.addEventListener("change", () => {
+  const files = [...importFiles.files];
+  if (files.length) uploadImportFiles(files);
+});
+const importDrop = $(".import-drop");
+importDrop?.addEventListener("dragover", (event) => {
+  event.preventDefault();
+  importDrop.classList.add("dragging");
+});
+importDrop?.addEventListener("dragleave", () => importDrop.classList.remove("dragging"));
+importDrop?.addEventListener("drop", (event) => {
+  event.preventDefault();
+  importDrop.classList.remove("dragging");
+  const files = [...(event.dataTransfer?.files || [])];
+  if (files.length) uploadImportFiles(files);
+});
 
 /* ---------- Player: control the active device from the visualizer ---------- */
 
@@ -2878,6 +3082,10 @@ $("#fullscreen").addEventListener("click", async () => {
 
 window.addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key === "Escape" && !importPanel.hidden) {
+    closeImport(true);
+    return;
+  }
   if (event.key === "Escape" && !settings.hidden) {
     closeSettings();
     return;

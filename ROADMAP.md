@@ -53,6 +53,9 @@ anima a partir de ellos.
 - [x] Carátulas en estadísticas: playlists del plugin, iTunes y respaldo Deezer.
 - [x] Fotos de artista reales (Deezer, con portada de iTunes como respaldo).
 - [x] Exportar recomendaciones a JSON/HTML.
+- [x] Importar el historial oficial de Spotify (ZIP/JSON) con vista previa y deduplicación.
+- [x] Explicar cada recomendación de Descubrir con una razón visible.
+- [x] Caché en disco de traducciones y preservación de cabeceras de sección.
 
 ### P1.6 — Reproductor
 

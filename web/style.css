@@ -1125,8 +1125,25 @@ h1 {
   background: #1a2026;
 }
 
-.stats-item-name {
+.stats-item-text {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.stats-item-text .stats-item-name {
+  flex: 0 1 auto;
+}
+
+.stats-item-reason {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.64rem;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .stats-thumb-empty {
@@ -1876,6 +1893,161 @@ h1 {
   }
 }
 
+/* ---------- Spotify history import ---------- */
+
+.import {
+  position: fixed;
+  z-index: 45;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(4 6 9 / 78%);
+  backdrop-filter: blur(8px);
+}
+
+.import-card {
+  width: min(100%, 620px);
+  max-height: 100%;
+  overflow: auto;
+  padding: clamp(18px, 2.4vw, 28px);
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 18px;
+  background: #10151a;
+  box-shadow: 0 30px 90px rgb(0 0 0 / 60%);
+}
+
+.import-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.import-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.import-lead {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.import-lead code {
+  font-size: 0.7rem;
+}
+
+.import-drop {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 96px;
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px dashed rgb(255 255 255 / 18%);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 3%);
+  color: var(--accent);
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.import-drop:hover,
+.import-drop.dragging {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+.import-drop input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.import-status {
+  min-height: 1.2em;
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.import-preview {
+  margin-top: 12px;
+}
+
+.import-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.import-card-item {
+  padding: 10px;
+  border: 1px solid rgb(255 255 255 / 7%);
+  border-radius: 10px;
+  background: rgb(255 255 255 / 3%);
+}
+
+.import-card-item span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.import-card-item strong {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.95rem;
+}
+
+.import-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+@media (max-height: 560px) {
+  .import-card {
+    padding: 14px;
+  }
+
+  .import-lead {
+    display: none;
+  }
+
+  .import-drop {
+    min-height: 62px;
+    margin-top: 10px;
+    padding: 10px;
+  }
+
+  .import-grid {
+    gap: 6px;
+  }
+
+  .import-card-item {
+    padding: 7px 8px;
+  }
+
+  .import-actions {
+    margin-top: 10px;
+  }
+}
+
+@media (max-width: 620px) {
+  .import-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* ---------- Recap overlay ---------- */
 
 .stats-head-actions {
@@ -2052,7 +2224,8 @@ h1 {
 .stats-grid,
 .player-list,
 .settings-card,
-.recap-card {
+.recap-card,
+.import-card {
   scrollbar-color: rgb(255 255 255 / 22%) transparent;
   scrollbar-width: thin;
 }
@@ -2060,14 +2233,16 @@ h1 {
 .stats-grid::-webkit-scrollbar,
 .player-list::-webkit-scrollbar,
 .settings-card::-webkit-scrollbar,
-.recap-card::-webkit-scrollbar {
+.recap-card::-webkit-scrollbar,
+.import-card::-webkit-scrollbar {
   width: 6px;
 }
 
 .stats-grid::-webkit-scrollbar-thumb,
 .player-list::-webkit-scrollbar-thumb,
 .settings-card::-webkit-scrollbar-thumb,
-.recap-card::-webkit-scrollbar-thumb {
+.recap-card::-webkit-scrollbar-thumb,
+.import-card::-webkit-scrollbar-thumb {
   border-radius: 999px;
   background: rgb(255 255 255 / 20%);
 }

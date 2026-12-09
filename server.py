@@ -14,17 +14,21 @@ import base64
 import hmac
 import json
 import os
+import re
 import secrets
+import shutil
 import threading
 import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import analysis
 import art
 import export
+import history_import
 import insights
 import lyrics
 import netguard
@@ -34,7 +38,7 @@ import spotatui_info
 import stats
 import translate
 
-VERSION = "0.13.0"
+VERSION = "0.14.0"
 BRIDGE_VERSION = 1
 
 ROOT = Path(__file__).resolve().parent
@@ -185,6 +189,40 @@ def write_config(config: dict[str, Any]) -> None:
     temp = path.with_suffix(".tmp")
     temp.write_text(json.dumps(config, ensure_ascii=False, indent=2), "utf-8")
     temp.replace(path)
+
+
+IMPORTS_LOCK = threading.Lock()
+
+
+def imports_root() -> Path:
+    return cache_dir() / "imports"
+
+
+def _import_session(session: str) -> str:
+    if not re.fullmatch(r"[0-9a-f]{32}", session or ""):
+        raise ValueError("invalid session")
+    return session
+
+
+def _import_dir(session: str) -> Path:
+    return imports_root() / _import_session(session)
+
+
+def _cleanup_imports() -> None:
+    root = imports_root()
+    if not root.is_dir():
+        return
+    cutoff = time.time() - 24 * 3600
+    try:
+        children = list(root.iterdir())
+    except OSError:
+        return
+    for child in children:
+        try:
+            if child.is_dir() and child.stat().st_mtime < cutoff:
+                shutil.rmtree(child, ignore_errors=True)
+        except OSError:
+            continue
 
 
 def context_names_path() -> Path:
@@ -404,6 +442,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+            return
+        if path == "/api/import/preview":
+            session = parse_qs(parsed.query).get("session", [""])[0]
+            try:
+                directory = _import_dir(session)
+                if not directory.is_dir():
+                    raise ValueError("session not found")
+                summary = history_import.preview(directory)
+            except (ValueError, history_import.ImportError) as error:
+                _json_response(self, 400, {"error": str(error)})
+                return
+            _json_response(self, 200, summary)
             return
         if path == "/api/lyrics":
             query = parse_qs(parsed.query)
@@ -701,6 +751,67 @@ class Handler(BaseHTTPRequestHandler):
                     },
                 )
             except (ValueError, json.JSONDecodeError) as error:
+                _json_response(self, 400, {"error": str(error)})
+            return
+        if parsed.path == "/api/import/upload":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 200_000_000:
+                    raise ValueError("invalid body length")
+                session = parse_qs(parsed.query).get("session", [""])[0]
+                if session:
+                    session = _import_session(session)
+                else:
+                    session = uuid.uuid4().hex
+                name = unquote(self.headers.get("X-File-Name", "")).strip()
+                safe = Path(name).name
+                if Path(safe).suffix.lower() not in (".json", ".zip"):
+                    raise ValueError("only .json or .zip files are accepted")
+                data = self.rfile.read(length)
+                with IMPORTS_LOCK:
+                    _cleanup_imports()
+                    directory = imports_root() / session
+                    directory.mkdir(parents=True, exist_ok=True)
+                    target = directory / safe
+                    counter = 1
+                    while target.exists():
+                        target = directory / f"{Path(safe).stem}-{counter}{Path(safe).suffix}"
+                        counter += 1
+                    target.write_bytes(data)
+                    files = len(list(directory.glob("*")))
+                _json_response(
+                    self, 200, {"ok": True, "session": session, "files": files}
+                )
+            except (ValueError, OSError) as error:
+                _json_response(self, 400, {"error": str(error)})
+            return
+        if parsed.path == "/api/import/commit":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 20_000:
+                    raise ValueError("invalid body length")
+                raw = json.loads(self.rfile.read(length))
+                session = raw.get("session") if isinstance(raw, dict) else None
+                directory = _import_dir(str(session or ""))
+                if not directory.is_dir():
+                    raise ValueError("session not found")
+                summary = history_import.commit(directory)
+                shutil.rmtree(directory, ignore_errors=True)
+                _json_response(self, 200, summary)
+            except (ValueError, OSError, json.JSONDecodeError, history_import.ImportError) as error:
+                _json_response(self, 400, {"error": str(error)})
+            return
+        if parsed.path == "/api/import/cancel":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 20_000:
+                    raise ValueError("invalid body length")
+                raw = json.loads(self.rfile.read(length))
+                session = raw.get("session") if isinstance(raw, dict) else None
+                directory = _import_dir(str(session or ""))
+                shutil.rmtree(directory, ignore_errors=True)
+                _json_response(self, 200, {"ok": True})
+            except (ValueError, OSError, json.JSONDecodeError) as error:
                 _json_response(self, 400, {"error": str(error)})
             return
         if parsed.path == "/api/translate":

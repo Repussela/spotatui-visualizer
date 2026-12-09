@@ -92,6 +92,14 @@ nuevo: el plugin ejecuta las acciones de Spotatui sobre el dispositivo activo.
 La cola y el disco actual se piden con `get_queue`/`get_saved_albums` y se
 publican en `POST /api/player`, también en loopback.
 
+**Importación del historial.** Los archivos se envían por loopback a
+`POST /api/import/upload`, se guardan temporalmente en
+`~/.cache/spotatui-visualizer/imports/<sesión>/` y se borran al confirmar,
+cancelar o a las 24 horas. El servidor extrae los JSON del ZIP en memoria y
+guarda las escuchas en la misma base SQLite local que el historial de Spotatui.
+No se envía nada a Spotify ni a otro servicio. La traducción se guarda en
+`~/.cache/spotatui-visualizer/translations.json` para no repetir peticiones.
+
 ### Detalle por flujo
 
 **Tempo y energía.** La página pide al servidor local

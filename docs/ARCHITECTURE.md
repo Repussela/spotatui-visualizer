@@ -1,6 +1,6 @@
 # Arquitectura — Spotatui Visualizer
 
-Documento de la implementación actual (versión `0.13.0`). Explica las piezas, el
+Documento de la implementación actual (versión `0.14.0`). Explica las piezas, el
 flujo de datos, las cachés, las decisiones y los límites reales del código.
 
 ## Vista general
@@ -62,6 +62,7 @@ extraer la paleta. El servidor no habla con Spotify.
 | `server.py` (reproductor) | Caché de cola/disco actual enviada por el plugin (`POST /api/player`) y adjunta a `GET /api/state`; el navegador pinta el modo Reproductor. |
 | `spotatui_info.py` | Lee `playback_engine`, `soloist_audio_quality` y `streaming_device_name` de `config.yml` de Spotatui para mostrar el motor en el reproductor; caché por mtime. |
 | `translate.py` | Traducción bajo demanda de líneas de letra con Google Translate, por lotes y con reintento línea a línea si cambian los saltos. |
+| `history_import.py` | Importa el historial oficial de Spotify (extendido, clásico, podcasts y audiolibros), con ZIP seguro, previsualización y la misma deduplicación que `stats.py`. |
 | `lyrics.py` | Cadena de respaldo de letras: LRCLIB, NetEase (LRC), Genius (texto HTML) y Lyrics.ovh, con caché mensual, orden configurable y parser LRC compartido. |
 | `related.py` | Artistas parecidos vía Deezer para el top del periodo: dos consultas por semilla (búsqueda + relacionados), ejecución en paralelo y caché mensual. Aislado de `/api/insights` para que la red no bloquee las estadísticas locales. |
 | `insights.py` | Contextos escuchados, fuentes, escucha completa y recomendaciones locales (redescubre, joyas ocultas, artistas nuevos y artistas que suenan juntos). |

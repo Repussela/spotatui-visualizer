@@ -148,10 +148,33 @@ hora y tasa de salto, con periodos de 7 días, 30 días, mes, año o todo.
 - La ingesta es incremental y tolera líneas incompletas o corruptas.
 - Los episodios cuentan para el tiempo total pero no para los tops de música.
 - Si el archivo no existe, la pantalla muestra un aviso en lugar de fallar.
+- **Importar historial** acepta el ZIP de datos ampliados de Spotify o los JSON
+  `StreamingHistory_*.json`, muestra una vista previa y omite duplicados. Todo
+  se procesa en este equipo.
 - **Ver recap** abre un resumen tipo Wrapped con totales, día y hora favoritos,
   rachas, artistas nuevos, top 5, “en este día” de años anteriores y logros.
 - **HTML / JSON** descargan ese recap como archivo autónomo (sin scripts) o datos
   crudos.
+
+## Importar el historial de Spotify
+
+En **Estadísticas → Importar historial** puedes añadir tu historial oficial de
+Spotify al índice local:
+
+- ZIP de **datos ampliados** (`Streaming_History_Audio_*.json`), con pistas,
+  podcasts y audiolibros.
+- Los JSON clásicos `StreamingHistory_music_*.json` y
+  `StreamingHistory_podcast_*.json`.
+- Se pueden seleccionar varios archivos o arrastrarlos.
+- Antes de importar se muestra cuántas escuchas hay, cuántas son nuevas, cuántas
+  están duplicadas, el reparto entre música y podcasts y el rango de fechas.
+- La importación usa la misma clave de deduplicación que Spotatui. Volver a
+  importar el mismo archivo no duplica filas.
+- Los datos no salen del equipo: los archivos se suben solo a `127.0.0.1` y se
+  guardan en una carpeta temporal hasta que confirmas o cancelas.
+
+Spotify entrega los archivos en su página de privacidad; el visualizador no
+inicia sesión ni descarga nada por ti.
 
 ## Minimalista
 
@@ -200,7 +223,8 @@ Spotatui una vez después de instalar o actualizar.
 El modo **Descubrir** usa el índice local del historial, sin cuentas ni servicios
 externos:
 
-- **Redescubre**: pistas que te gustaron y llevas dos semanas sin escuchar.
+- **Redescubre**: pistas que te gustaron y llevas días sin escuchar; cada fila
+  indica la última vez que sonó.
 - **Joyas ocultas**: canciones de artistas que oyes, con una sola reproducción.
 - **Artistas nuevos**: primeros artistas escuchados en el periodo.
 - **Artistas parecidos**: relacionados con tus artistas más escuchados.

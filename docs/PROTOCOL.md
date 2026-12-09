@@ -1,6 +1,6 @@
 # Protocolo — plugin, página y servidor
 
-Contrato de la versión `0.13.0`. Describe lo que el código acepta hoy, incluido
+Contrato de la versión `0.14.0`. Describe lo que el código acepta hoy, incluido
 el token local, la configuración y las estadísticas.
 
 ## Alcance, transporte y autenticación
@@ -25,7 +25,7 @@ el token local, la configuración y las estadísticas.
   mismo origen.
 - **Escritor esperado:** un único plugin. El servidor no identifica clientes.
 
-No confundir `bridge_version = 1` (protocolo del plugin) con `version: "0.13.0"`
+No confundir `bridge_version = 1` (protocolo del plugin) con `version: "0.14.0"`
 (versión de la aplicación) ni con `version: 2` del análisis.
 
 ## POST /api/state
@@ -387,6 +387,56 @@ Se limita a 100 pistas por lista y se recortan los textos. El resultado se
 adjunta como `player` en `GET /api/state` con `updated_at_ms`. Respuesta:
 `{"ok":true,"queue":<n>,"album_tracks":<n>}`; un cuerpo que no sea objeto → `400`.
 
+## Importación del historial de Spotify
+
+Requiere token. El navegador envía los archivos en crudo al servidor local; no
+se suben a Internet.
+
+### POST /api/import/upload
+
+Cuerpo binario (`application/octet-stream`) y cabecera `X-File-Name` con el
+nombre URL-encoded. Acepta `.json` y `.zip`, hasta 200 MB por archivo y 500 MB
+por sesión. La primera llamada crea una sesión y devuelve
+`{"ok":true,"session":"<32 hex>","files":1}`; las siguientes pueden reutilizarla
+con `?session=…`. Las sesiones se borran a las 24 horas.
+
+### GET /api/import/preview?session=…
+
+Parsea el historial y devuelve:
+
+```json
+{
+  "files": [{"name": "Streaming_History_Audio_2026.json", "entries": 812, "bytes": 123456}],
+  "total": 812,
+  "importable": 790,
+  "duplicates": 22,
+  "music": 750,
+  "episodes": 62,
+  "total_ms": 123456789,
+  "first": "2026-01-01T…",
+  "last": "2026-12-01T…",
+  "unique_tracks": 420,
+  "unique_artists": 180
+}
+```
+
+`importable` descuenta las filas ya presentes y los duplicados dentro de los
+propios archivos. No modifica la base de datos.
+
+### POST /api/import/commit
+
+```json
+{ "session": "…" }
+```
+
+Inserta las filas nuevas con la misma deduplicación que el historial de
+Spotatui y responde con `imported`, `duplicates`, `total`, `music`, `episodes`,
+`total_ms` y el rango de fechas. Elimina la sesión temporal.
+
+### POST /api/import/cancel
+
+`{ "session": "…" }` elimina la sesión sin importar nada.
+
 ## GET /api/stats
 
 Requiere token. Índice y agregados del historial local de Spotatui.
@@ -669,10 +719,10 @@ Son públicos y sirven para diagnóstico.
 
 ```json
 // /api/health
-{ "ok": true, "uptime_s": 12.3, "version": "0.13.0" }
+{ "ok": true, "uptime_s": 12.3, "version": "0.14.0" }
 
 // /api/version
-{ "version": "0.13.0", "bridge_version": 1, "token_required": true }
+{ "version": "0.14.0", "bridge_version": 1, "token_required": true }
 ```
 
 `uptime_s` se redondea a un decimal. `/api/version` no negocia versiones: solo

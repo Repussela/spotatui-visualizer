@@ -9,10 +9,14 @@ provider changes the number of lines.
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
+import os
 import threading
+import time
 import urllib.parse
+from pathlib import Path
 from typing import Any
 
 import netguard
@@ -36,6 +40,37 @@ TIMEOUT = 10.0
 
 LOCK = threading.Lock()
 MEMORY: dict[tuple[str, str], str] = {}
+CACHE_TTL_SECONDS = 180 * 24 * 3600
+CACHE_MAX = 5000
+
+
+def _cache_path() -> Path:
+    base = os.environ.get("XDG_CACHE_HOME")
+    root = Path(base) if base and os.path.isabs(base) else Path.home() / ".cache"
+    return root / "spotatui-visualizer" / "translations.json"
+
+
+def _load() -> dict[str, Any]:
+    try:
+        data = json.loads(_cache_path().read_text("utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save(entries: dict[str, Any]) -> None:
+    try:
+        path = _cache_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_suffix(".tmp")
+        temp.write_text(json.dumps(entries, ensure_ascii=False), "utf-8")
+        temp.replace(path)
+    except OSError:
+        pass
+
+
+def _key(text: str, target: str) -> str:
+    return hashlib.sha256(f"{target}\0{text}".encode("utf-8")).hexdigest()
 
 
 def _fetch(text: str, target: str) -> str | None:
@@ -70,7 +105,21 @@ def _fetch(text: str, target: str) -> str | None:
 
 def _cached(text: str, target: str) -> str | None:
     with LOCK:
-        return MEMORY.get((target, text))
+        value = MEMORY.get((target, text))
+        if value is not None:
+            return value
+        disk = _load()
+        entry = disk.get(_key(text, target))
+        if (
+            isinstance(entry, list)
+            and len(entry) == 2
+            and isinstance(entry[0], (int, float))
+            and time.time() - entry[0] < CACHE_TTL_SECONDS
+            and isinstance(entry[1], str)
+        ):
+            MEMORY[(target, text)] = entry[1]
+            return entry[1]
+    return None
 
 
 def _remember(text: str, target: str, value: str) -> None:
@@ -79,6 +128,16 @@ def _remember(text: str, target: str, value: str) -> None:
             for key in list(MEMORY)[:500]:
                 MEMORY.pop(key, None)
         MEMORY[(target, text)] = value
+        disk = _load()
+        disk[_key(text, target)] = [time.time(), value]
+        if len(disk) > CACHE_MAX:
+            oldest = sorted(
+                disk.items(),
+                key=lambda item: item[1][0] if isinstance(item[1], list) else 0,
+            )
+            for stale, _ in oldest[: len(disk) - CACHE_MAX]:
+                disk.pop(stale, None)
+        _save(disk)
 
 
 def _translate_batch(texts: list[str], target: str) -> list[str] | None:
@@ -134,7 +193,9 @@ def translate_lines(lines: Any, target: str) -> list[str] | None:
     indexes = [
         index
         for index, text in enumerate(source)
-        if text.strip() and text.strip() != "♪"
+        if text.strip()
+        and text.strip() != "♪"
+        and not (text.strip().startswith("[") and text.strip().endswith("]"))
     ]
     result = list(source)
     for start in range(0, len(indexes), BATCH_LINES):

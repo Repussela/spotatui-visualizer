@@ -6,6 +6,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 from urllib.error import HTTPError
+import urllib.parse
 import urllib.request
 from urllib.request import Request, urlopen
 
@@ -152,6 +153,89 @@ class BridgeServerTests(unittest.TestCase):
                 self.assertEqual(body["config"]["mode"], "karaoke")
 
 
+
+    def post_file(self, path, data, filename, token=True, session=None):
+        headers = {
+            "Content-Type": "application/octet-stream",
+            "X-File-Name": urllib.parse.quote(filename),
+        }
+        if token:
+            headers["X-Visualizer-Token"] = server.TOKEN
+        suffix = f"?session={session}" if session else ""
+        request = Request(
+            self.base_url + path + suffix,
+            data=data,
+            headers=headers,
+            method="POST",
+        )
+        return urlopen(request, timeout=2)
+
+    def test_import_upload_preview_commit_and_cancel(self):
+        import history_import
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "imports"
+            db = Path(temporary) / "stats.sqlite"
+            payload = json.dumps(
+                [
+                    {
+                        "ts": "2026-01-01T10:00:00Z",
+                        "ms_played": 200000,
+                        "master_metadata_track_name": "Song",
+                        "master_metadata_album_artist_name": "Artist",
+                        "spotify_track_uri": "spotify:track:abc",
+                    }
+                ]
+            ).encode()
+            with mock.patch.object(
+                server, "imports_root", return_value=root
+            ), mock.patch.object(server.stats, "db_path", return_value=db):
+                with self.post_file(
+                    "/api/import/upload", payload, "history.json"
+                ) as response:
+                    body = json.load(response)
+                session = body["session"]
+                self.assertEqual(body["files"], 1)
+                with self.get(f"/api/import/preview?session={session}") as response:
+                    preview = json.load(response)
+                self.assertEqual(preview["total"], 1)
+                self.assertEqual(preview["importable"], 1)
+                with self.post(
+                    "/api/import/commit", {"session": session}
+                ) as response:
+                    committed = json.load(response)
+                self.assertEqual(committed["imported"], 1)
+                with self.assertRaises(HTTPError) as raised:
+                    self.get(f"/api/import/preview?session={session}")
+                self.assertEqual(raised.exception.code, 400)
+                raised.exception.close()
+                # Uploading a second file, then cancelling, removes the session.
+                with self.post_file(
+                    "/api/import/upload", payload, "second.json"
+                ) as response:
+                    second = json.load(response)["session"]
+                with self.post("/api/import/cancel", {"session": second}) as response:
+                    self.assertTrue(json.load(response)["ok"])
+                self.assertFalse((root / second).exists())
+
+    def test_import_rejects_bad_names_and_missing_sessions(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "imports"
+            with mock.patch.object(server, "imports_root", return_value=root):
+                with self.assertRaises(HTTPError) as raised:
+                    self.post_file("/api/import/upload", b"{}", "history.txt")
+                self.assertEqual(raised.exception.code, 400)
+                raised.exception.close()
+                with self.assertRaises(HTTPError) as raised:
+                    self.get("/api/import/preview?session=not-a-session")
+                self.assertEqual(raised.exception.code, 400)
+                raised.exception.close()
+                with self.assertRaises(HTTPError) as raised:
+                    self.post_file(
+                        "/api/import/upload", b"{}", "history.json", token=False
+                    )
+                self.assertEqual(raised.exception.code, 401)
+                raised.exception.close()
 
     def test_lyrics_fallback_endpoint(self):
         found = {

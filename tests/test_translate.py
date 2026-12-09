@@ -1,5 +1,7 @@
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import translate
@@ -14,10 +16,19 @@ def response(text):
 
 class TranslateTests(unittest.TestCase):
     def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
         self.memory = {}
         self.patcher = mock.patch.object(translate, "MEMORY", self.memory)
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
+        self.path_patcher = mock.patch.object(
+            translate,
+            "_cache_path",
+            return_value=Path(self.temporary.name) / "translations.json",
+        )
+        self.path_patcher.start()
+        self.addCleanup(self.path_patcher.stop)
 
     def test_translates_lines_in_order(self):
         with mock.patch.object(
@@ -52,6 +63,15 @@ class TranslateTests(unittest.TestCase):
             self.assertIsNone(translate.translate_lines([], "es"))
             self.assertIsNone(translate.translate_lines(["x"] * 601, "es"))
             fetch.assert_not_called()
+
+    def test_section_headers_are_kept_untranslated(self):
+        with mock.patch.object(
+            translate.netguard, "fetch", return_value=response("hola")
+        ) as fetch:
+            result = translate.translate_lines(["[Verse 1]", "hello"], "es")
+        self.assertEqual(result, ["[Verse 1]", "hola"])
+        self.assertIn("hello", fetch.call_args.args[0])
+        self.assertNotIn("Verse", fetch.call_args.args[0])
 
     def test_translation_is_cached_per_line(self):
         with mock.patch.object(
