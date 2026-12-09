@@ -39,7 +39,7 @@ import spotatui_info
 import stats
 import translate
 
-VERSION = "0.15.0"
+VERSION = "0.17.0"
 BRIDGE_VERSION = 1
 
 ROOT = Path(__file__).resolve().parent
@@ -87,6 +87,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "externalLyrics": True,
     "lyricsSource": "auto",
     "translateTarget": "es",
+    "fontFamily": "inter",
+    "fontScale": 1.0,
     "offsets": {},
 }
 MODES = {
@@ -101,6 +103,7 @@ MODES = {
     "bilingual",
 }
 LYRICS_SOURCES = {"auto", "lrclib", "netease", "genius", "lyrics.ovh"}
+FONT_FAMILIES = {"inter", "system", "serif", "mono", "rounded", "humanist"}
 
 
 def cache_dir() -> Path:
@@ -160,6 +163,13 @@ def _sanitize_config(raw: Any) -> dict[str, Any]:
         config["lyricsSource"] = raw["lyricsSource"]
     if raw.get("translateTarget") in translate.ALLOWED_TARGETS:
         config["translateTarget"] = raw["translateTarget"]
+    if raw.get("fontFamily") in FONT_FAMILIES:
+        config["fontFamily"] = raw["fontFamily"]
+    try:
+        scale = float(raw.get("fontScale", config["fontScale"]))
+    except (TypeError, ValueError):
+        scale = config["fontScale"]
+    config["fontScale"] = round(max(0.8, min(1.4, scale)), 2)
     offsets = raw.get("offsets")
     if isinstance(offsets, dict):
         cleaned: dict[str, int] = {}
@@ -521,13 +531,19 @@ class Handler(BaseHTTPRequestHandler):
                     stats.refresh()
                     summary = stats.summary(period)
                     daily = stats.daily(period)
+                    calendar = stats.heatmap(365)
             except Exception as error:  # a broken history file must not kill the page
                 _json_response(self, 500, {"error": str(error)})
                 return
             _json_response(
                 self,
                 200,
-                {"period": period, "summary": summary, "daily": daily},
+                {
+                    "period": period,
+                    "summary": summary,
+                    "daily": daily,
+                    "heatmap": calendar,
+                },
             )
             return
         if path == "/api/insights":
@@ -829,6 +845,32 @@ class Handler(BaseHTTPRequestHandler):
                 shutil.rmtree(directory, ignore_errors=True)
                 _json_response(self, 200, {"ok": True})
             except (ValueError, OSError, json.JSONDecodeError) as error:
+                _json_response(self, 400, {"error": str(error)})
+            return
+        if parsed.path == "/api/transliterate":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 200_000:
+                    raise ValueError("invalid body length")
+                raw = json.loads(self.rfile.read(length))
+                lines = raw.get("lines") if isinstance(raw, dict) else None
+                if not isinstance(lines, list) or not lines or len(lines) > 600:
+                    raise ValueError("lines must be a non-empty array")
+                cleaned = []
+                for line in lines:
+                    if not isinstance(line, str):
+                        raise ValueError("lines must contain strings")
+                    cleaned.append(line[:500])
+                translated = translate.romanize_lines(cleaned)
+                if translated is None:
+                    _json_response(self, 200, {"available": False})
+                else:
+                    _json_response(
+                        self,
+                        200,
+                        {"available": True, "target": "romaji", "lines": translated},
+                    )
+            except (ValueError, json.JSONDecodeError) as error:
                 _json_response(self, 400, {"error": str(error)})
             return
         if parsed.path == "/api/translate":

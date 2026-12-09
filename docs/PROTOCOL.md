@@ -1,6 +1,6 @@
 # Protocolo — plugin, página y servidor
 
-Contrato de la versión `0.15.0`. Describe lo que el código acepta hoy, incluido
+Contrato de la versión `0.17.0`. Describe lo que el código acepta hoy, incluido
 el token local, la configuración y las estadísticas.
 
 ## Alcance, transporte y autenticación
@@ -25,7 +25,7 @@ el token local, la configuración y las estadísticas.
   mismo origen.
 - **Escritor esperado:** un único plugin. El servidor no identifica clientes.
 
-No confundir `bridge_version = 1` (protocolo del plugin) con `version: "0.15.0"`
+No confundir `bridge_version = 1` (protocolo del plugin) con `version: "0.17.0"`
 (versión de la aplicación) ni con `version: 2` del análisis.
 
 ## POST /api/state
@@ -216,6 +216,8 @@ ruta absoluta).
   "externalLyrics": true,
   "lyricsSource": "auto",
   "translateTarget": "es",
+  "fontFamily": "inter",
+  "fontScale": 1.0,
   "offsets": {}
 }
 ```
@@ -232,6 +234,8 @@ ruta absoluta).
 | `externalLyrics` | booleano | Solo se acepta si es booleano | Permitir fuentes de letra del servidor. |
 | `lyricsSource` | string | `auto`, `lrclib`, `netease`, `genius`, `lyrics.ovh` | Fuente preferida de letra. |
 | `translateTarget` | string | `es`, `en`, `fr`, `de`, `it`, `pt`, `ja`, `ko`, `ru`, `zh` | Idioma del botón de traducción. |
+| `fontFamily` | string | `inter`, `system`, `humanist`, `rounded`, `serif`, `mono` | Familia tipográfica de la interfaz. |
+| `fontScale` | número | 0.8–1.4 | Multiplicador de la tipografía; la base ya se adapta al ancho. |
 | `offsets` | objeto | Máximo 500 entradas; clave string ≤ 200 caracteres; valor entero −2000..2000 | Desfase por canción, con `uri` (o título) como clave. |
 
 Los valores desconocidos se descartan. Los números se convierten a entero y se
@@ -552,6 +556,20 @@ Los aciertos se cachean un mes y las ausencias una hora en
 fuente desconocida → `400`. El plugin no necesita cambios para esta ruta: la
 página la pide solo cuando el estado del plugin llega como `not_found`.
 
+## POST /api/transliterate
+
+Requiere token. Translitera la letra visible a caracteres latinos mediante el
+modo `dt=rm` de Google Translate. Se usa línea a línea para no romper los
+tiempos.
+
+```json
+{ "lines": ["君の名前を呼ぶよ", "夜が明けるまで"] }
+```
+
+Responde `{"available":true,"target":"romaji","lines":["Kimi no namae o yobu yo","Yogaakeru made"]}`
+o `{"available":false}`. Máximo 600 líneas de 500 caracteres. Las cabeceras de
+sección, líneas vacías y `♪` se mantienen intactas.
+
 ## POST /api/translate
 
 Requiere token. Traduce la letra visible bajo demanda (no se ejecuta de forma
@@ -744,10 +762,10 @@ Son públicos y sirven para diagnóstico.
 
 ```json
 // /api/health
-{ "ok": true, "uptime_s": 12.3, "version": "0.15.0" }
+{ "ok": true, "uptime_s": 12.3, "version": "0.17.0" }
 
 // /api/version
-{ "version": "0.15.0", "bridge_version": 1, "token_required": true }
+{ "version": "0.17.0", "bridge_version": 1, "token_required": true }
 ```
 
 `uptime_s` se redondea a un decimal. `/api/version` no negocia versiones: solo

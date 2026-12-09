@@ -130,6 +130,14 @@ docs/                arquitectura, protocolo, privacidad y empaquetado
   peticiones; el interruptor de fuentes externas permite desactivarlas.
 - Los nombres de playlist dependen de que el plugin pueda leerlos.
 
+## Tipografía
+
+En **Ajustes → Tipografía** puedes elegir el tipo de letra (Inter/sans, sistema,
+humanista, redondeada, serif o monoespaciada) y una escala de 80–140 %. El
+tamaño base se adapta automáticamente al ancho de la pantalla y la escala
+multiplica todos los textos; la elección se guarda en el servidor y en el
+navegador.
+
 ## Documentación
 
 - `ROADMAP.md` — fases y criterios de aceptación.
@@ -149,6 +157,8 @@ hora y tasa de salto, con periodos de 7 días, 30 días, mes, año o todo.
 - La ingesta es incremental y tolera líneas incompletas o corruptas.
 - Los episodios cuentan para el tiempo total pero no para los tops de música.
 - Si el archivo no existe, la pantalla muestra un aviso en lugar de fallar.
+- **Calendario · último año** muestra un mapa de calor por día; se llena con el
+  historial de Spotatui y con las importaciones.
 - **Importar historial** acepta el ZIP de datos ampliados de Spotify o los JSON
   `StreamingHistory_*.json`, muestra una vista previa y omite duplicados. Todo
   se procesa en este equipo.
@@ -280,7 +290,9 @@ resaltado; las sincronizadas mantienen karaoke y línea actual.
 
 El botón **ES** (o el idioma elegido en **Traducir letra a**) traduce la letra
 bajo demanda y conserva los tiempos, así que el karaoke sigue funcionando. El
-texto solo se envía al pulsar el botón.
+texto solo se envía al pulsar el botón. El botón **Romaji** translitera la letra
+a caracteres latinos (útil para japonés, coreano, ruso, etc.) sin perder los
+tiempos de cada línea.
 
 La cadena automática prioriza letras con tiempos. Si una fuente devuelve varias
 coincidencias, la cabecera de la letra muestra **Coincidencia n/N** para cambiar

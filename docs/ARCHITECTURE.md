@@ -1,6 +1,6 @@
 # Arquitectura — Spotatui Visualizer
 
-Documento de la implementación actual (versión `0.15.0`). Explica las piezas, el
+Documento de la implementación actual (versión `0.17.0`). Explica las piezas, el
 flujo de datos, las cachés, las decisiones y los límites reales del código.
 
 ## Vista general
@@ -61,8 +61,9 @@ extraer la paleta. El servidor no habla con Spotify.
 | `server.py` (órdenes) | Cola en memoria de comandos de reproducción con caducidad (20 s) y tope (32). El plugin los recibe en la respuesta de su `POST /api/state`; el servidor no abre otro puerto ni habla con Spotify. |
 | `server.py` (reproductor) | Caché de cola/disco actual enviada por el plugin (`POST /api/player`) y adjunta a `GET /api/state`; el navegador pinta el modo Reproductor. |
 | `spotatui_info.py` | Lee `playback_engine`, `soloist_audio_quality` y `streaming_device_name` de `config.yml` de Spotatui para mostrar el motor en el reproductor; caché por mtime. |
-| `translate.py` | Traducción bajo demanda de líneas de letra con Google Translate, por lotes y con reintento línea a línea si cambian los saltos. |
+| `translate.py` | Traducción y romanización bajo demanda de líneas de letra con Google Translate, por lotes y con reintento línea a línea si cambian los saltos. |
 | `graph.py` | Construye el grafo local del modo Mapa a partir de `listens`, artistas, álbumes, pistas y contextos; sin llamadas a Spotify. |
+| `stats.py`/web | `heatmap(365)` prepara el calendario diario; la web lo pinta como 53 semanas × 7 días. |
 | `history_import.py` | Importa el historial oficial de Spotify (extendido, clásico, podcasts y audiolibros), con ZIP seguro, previsualización y la misma deduplicación que `stats.py`. |
 | `lyrics.py` | Cadena de respaldo de letras: LRCLIB, NetEase (LRC), Genius (texto HTML) y Lyrics.ovh, con caché mensual, orden configurable y parser LRC compartido. |
 | `related.py` | Artistas parecidos vía Deezer para el top del periodo: dos consultas por semilla (búsqueda + relacionados), ejecución en paralelo y caché mensual. Aislado de `/api/insights` para que la red no bloquee las estadísticas locales. |

@@ -73,10 +73,13 @@ def _key(text: str, target: str) -> str:
     return hashlib.sha256(f"{target}\0{text}".encode("utf-8")).hexdigest()
 
 
-def _fetch(text: str, target: str) -> str | None:
-    query = urllib.parse.urlencode(
-        {"client": "gtx", "sl": "auto", "tl": target, "dt": "t", "q": text}
-    )
+def _fetch(text: str, target: str, mode: str = "t") -> str | None:
+    params = {"client": "gtx", "sl": "auto", "tl": target, "q": text}
+    if mode == "rm":
+        params["dt"] = "rm"
+    else:
+        params["dt"] = "t"
+    query = urllib.parse.urlencode(params)
     fetched = netguard.fetch(
         "https://translate.googleapis.com/translate_a/single?" + query,
         timeout=TIMEOUT,
@@ -97,8 +100,15 @@ def _fetch(text: str, target: str) -> str | None:
         return None
     parts: list[str] = []
     for segment in segments if isinstance(segments, list) else []:
-        if isinstance(segment, list) and segment and isinstance(segment[0], str):
-            parts.append(segment[0])
+        if not isinstance(segment, list):
+            continue
+        value = None
+        if mode == "rm" and len(segment) > 3 and isinstance(segment[3], str):
+            value = segment[3]
+        elif segment and isinstance(segment[0], str):
+            value = segment[0]
+        if value:
+            parts.append(value)
     result = html.unescape("".join(parts)).strip()
     return result or None
 
@@ -153,7 +163,7 @@ def _translate_batch(texts: list[str], target: str) -> list[str] | None:
         return [value or "" for value in values]
 
     joined = "\n".join(texts[index] for index in missing)
-    translated = _fetch(joined, target)
+    translated = _fetch(joined, target, "t")
     if translated is None:
         return None
     parts = translated.split("\n")
@@ -164,7 +174,7 @@ def _translate_batch(texts: list[str], target: str) -> list[str] | None:
         # the timing of every original line is preserved.
         parts = []
         for index in missing:
-            one = _fetch(texts[index], target)
+            one = _fetch(texts[index], target, "t")
             if one is None:
                 return None
             parts.append(one.replace("\n", " ").strip())
@@ -175,6 +185,41 @@ def _translate_batch(texts: list[str], target: str) -> list[str] | None:
         values[index] = cleaned
         _remember(texts[index], target, cleaned)
     return [value or "" for value in values]
+
+
+def romanize_lines(lines: Any) -> list[str] | None:
+    """Transliterate lines to Latin script using Google's ``dt=rm`` mode.
+
+    Romanization is requested line by line: the service may collapse several
+    lines into one segment, which would destroy the timing mapping.
+    """
+    if not isinstance(lines, list) or len(lines) == 0 or len(lines) > MAX_LINES:
+        return None
+    source = []
+    for line in lines:
+        if not isinstance(line, str):
+            return None
+        source.append(line[:MAX_LINE_CHARS])
+    result = list(source)
+    for index, text in enumerate(source):
+        stripped = text.strip()
+        if (
+            not stripped
+            or stripped == "♪"
+            or (stripped.startswith("[") and stripped.endswith("]"))
+        ):
+            continue
+        cached = _cached(text, "__romaji__")
+        if cached is None:
+            cached = _fetch(text, "en", "rm")
+            if cached is None:
+                return None
+            cached = cached.replace("\n", " ").strip()
+            if not cached:
+                return None
+            _remember(text, "__romaji__", cached)
+        result[index] = cached
+    return result
 
 
 def translate_lines(lines: Any, target: str) -> list[str] | None:

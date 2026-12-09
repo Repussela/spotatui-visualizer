@@ -231,6 +231,16 @@ class StatsTests(unittest.TestCase):
         self.assertEqual(stats.refresh(other_file), 1)
         self.assertEqual(stats.refresh(other_file), 0)
 
+    def test_heatmap_ends_today_and_fills_gaps(self):
+        data = stats.heatmap(30, now=self.now)
+        self.assertEqual(len(data["days"]), 30)
+        self.assertEqual(data["end"], self.days[2].isoformat())
+        self.assertEqual(data["start"], (self.days[2] - timedelta(days=29)).isoformat())
+        by_day = {item["date"]: item for item in data["days"]}
+        self.assertGreater(by_day[self.days[0].isoformat()]["ms"], 0)
+        self.assertGreater(data["total_ms"], 0)
+        self.assertGreater(data["max_ms"], 0)
+
     def test_missing_history_returns_zero(self):
         self.assertEqual(stats.refresh(self.root / "absent.jsonl"), 0)
 

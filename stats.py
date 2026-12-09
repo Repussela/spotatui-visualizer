@@ -411,6 +411,41 @@ def insert_records(records: list[dict[str, Any]]) -> tuple[int, int]:
     return inserted, max(0, len(records) - inserted)
 
 
+def heatmap(days: int = 365, path: str | Path | None = None, now: Any = None) -> dict[str, Any]:
+    """Return a day-by-day heatmap ending today, with gaps filled with zeros."""
+    refresh(path)
+    now_local = _local_now(now)
+    end = now_local.date()
+    days = max(7, min(730, int(days or 365)))
+    start = end - timedelta(days=days - 1)
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT local_date AS day, COALESCE(SUM(listened_ms), 0) AS ms,"
+            " COUNT(*) AS plays FROM listens"
+            " WHERE local_date >= ? AND local_date <= ?"
+            " GROUP BY local_date ORDER BY local_date",
+            (start.isoformat(), end.isoformat()),
+        ).fetchall()
+    counts = {
+        row["day"]: (int(row["ms"] or 0), int(row["plays"] or 0))
+        for row in rows
+    }
+    series: list[dict[str, Any]] = []
+    cursor = start
+    while cursor <= end:
+        key = cursor.isoformat()
+        ms, plays = counts.get(key, (0, 0))
+        series.append({"date": key, "ms": ms, "plays": plays})
+        cursor += timedelta(days=1)
+    max_ms = max((item["ms"] for item in series), default=0)
+    return {
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "days": series,
+        "max_ms": max_ms,
+        "total_ms": sum(item["ms"] for item in series),
+    }
+
 # ---------------------------------------------------------------------------
 # Periods and time helpers
 # ---------------------------------------------------------------------------

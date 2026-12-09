@@ -64,6 +64,23 @@ class TranslateTests(unittest.TestCase):
             self.assertIsNone(translate.translate_lines(["x"] * 601, "es"))
             fetch.assert_not_called()
 
+    def test_romanization_preserves_mapping_and_headers(self):
+        def roman(text):
+            return (
+                json.dumps([[ [None, None, None, text] ], None, "ja"]).encode(),
+                "application/json",
+            )
+        with mock.patch.object(
+            translate.netguard,
+            "fetch",
+            side_effect=[roman("Kimi no namae"), roman("Yogaakeru made")],
+        ) as fetch:
+            result = translate.romanize_lines(
+                ["君の名前", "[Coro]", "夜が明けるまで"]
+            )
+        self.assertEqual(result, ["Kimi no namae", "[Coro]", "Yogaakeru made"])
+        self.assertEqual(fetch.call_count, 2)
+
     def test_section_headers_are_kept_untranslated(self):
         with mock.patch.object(
             translate.netguard, "fetch", return_value=response("hola")

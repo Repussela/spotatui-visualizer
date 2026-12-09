@@ -30,7 +30,12 @@
 
 :root {
   color-scheme: dark;
-  font-family: Inter, "Hanken Grotesk", system-ui, sans-serif;
+  --font-family: Inter, "Hanken Grotesk", system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+  --font-scale: 1;
+  --base-font-size: clamp(15px, 0.45vw + 11.5px, 18px);
+  font-family: var(--font-family);
+  font-size: calc(var(--base-font-size) * var(--font-scale));
   color: #f5f7f8;
   background: #080b0e;
   font-synthesis: none;
@@ -1155,7 +1160,7 @@ h1 {
   display: grid;
   place-items: center;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.82rem;
 }
 
 .related-card {
@@ -1231,6 +1236,41 @@ h1 {
 
 .stats-map {
   grid-column: span 2;
+}
+
+.stats-heatmap {
+  grid-column: span 4;
+}
+
+.stats-heatmap-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, 10px);
+  grid-auto-columns: 10px;
+  gap: 3px;
+  overflow-x: auto;
+  padding: 4px 0;
+  scrollbar-width: thin;
+}
+
+.stats-heatmap-blank,
+.stats-heatmap-cell {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.stats-heatmap-blank {
+  background: transparent;
+}
+
+.stats-heatmap-cell {
+  background: rgb(255 255 255 / 5%);
+}
+
+.stats-heatmap-legend {
+  color: var(--muted);
+  font-size: 0.62rem;
 }
 
 .taste-map {
@@ -2601,6 +2641,10 @@ kbd {
 /* ---------- Small windows ---------- */
 
 @media (max-width: 900px) {
+  .stats-heatmap {
+    grid-column: span 2;
+  }
+
   .app {
     grid-template-rows: 30px minmax(0, 1fr) 64px;
     gap: 7px;
@@ -2635,7 +2679,7 @@ kbd {
   }
 
   .mode-grid {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .stats-grid {
@@ -2643,6 +2687,12 @@ kbd {
   }
 
   .recap-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 540px) {
+  .mode-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -7,7 +7,7 @@
     <title>Spotatui Visualizer</title>
     <link rel="icon" href="data:," />
     <meta name="viz-token" content="__VIZ_TOKEN__" />
-    <link rel="stylesheet" href="/style.css?v=52" />
+    <link rel="stylesheet" href="/style.css?v=57" />
   </head>
   <body>
     <div class="app" id="app" data-mode="cover">
@@ -57,6 +57,9 @@
               </button>
               <button class="lyrics-translate" id="lyrics-translate" type="button" hidden>
                 ES
+              </button>
+              <button class="lyrics-translate lyrics-romaji" id="lyrics-romaji" type="button" hidden>
+                Romaji
               </button>
               <span id="lyric-mode">—</span>
             </span>
@@ -196,6 +199,9 @@
                     </button>
                     <button class="lyrics-translate" id="player-lyrics-translate" type="button" hidden>
                       ES
+                    </button>
+                    <button class="lyrics-translate lyrics-romaji" id="player-lyrics-romaji" type="button" hidden>
+                      Romaji
                     </button>
                     <span id="player-lyrics-source"></span>
                   </span>
@@ -352,6 +358,30 @@
           <div class="mode-grid" id="mode-grid"></div>
         </fieldset>
 
+        <fieldset class="settings-group">
+          <legend>Tipografía</legend>
+          <label class="settings-row">
+            <span>Tipo de letra</span>
+            <select id="font-family" aria-label="Tipo de letra">
+              <option value="inter">Inter / sans</option>
+              <option value="system">Sistema</option>
+              <option value="humanist">Humanista</option>
+              <option value="rounded">Redondeada</option>
+              <option value="serif">Serif</option>
+              <option value="mono">Monoespaciada</option>
+            </select>
+          </label>
+          <label class="settings-row">
+            <span>Escala de letra</span>
+            <input id="font-scale" type="range" min="80" max="140" step="5" />
+            <output id="font-scale-out" for="font-scale"></output>
+          </label>
+          <p class="settings-hint">
+            El tamaño base se adapta al ancho de la pantalla; la escala multiplica
+            todos los textos (100 % = automático).
+          </p>
+        </fieldset>
+
         <label class="settings-row">
           <span>Líneas de letra</span>
           <input id="lyric-lines" type="range" min="3" max="14" step="1" />
@@ -430,6 +460,6 @@
       </div>
     </div>
 
-    <script src="/app.js?v=65"></script>
+    <script src="/app.js?v=70"></script>
   </body>
 </html>

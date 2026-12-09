@@ -57,6 +57,8 @@ anima a partir de ellos.
 - [x] Explicar cada recomendación de Descubrir con una razón visible.
 - [x] Caché en disco de traducciones y preservación de cabeceras de sección.
 - [x] Mapa musical interactivo con artistas, álbumes, pistas y contextos.
+- [x] Tipografía configurable y escalado automático por pantalla.
+- [x] Calendario anual de escuchas en Estadísticas.
 
 ### P1.6 — Reproductor
 
@@ -78,7 +80,7 @@ anima a partir de ellos.
 - [x] Elección entre varias coincidencias con `matches` y botón Coincidencia n/N.
 - [x] Traducción de letra bajo demanda con botón y conservación de tiempos.
 - [x] Pantalla bilingüe con original y traducción sincronizadas y alineadas.
-- [ ] Romaji/transliteración de japonés.
+- [x] Romaji/transliteración de japonés y otros alfabetos.
 - [ ] Fase de beat y pulso alineado, no solo tempo.
 - [ ] Precisión de BPM medida sobre un set con tempo conocido.
 

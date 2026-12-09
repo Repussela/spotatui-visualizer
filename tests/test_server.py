@@ -330,12 +330,16 @@ class BridgeServerTests(unittest.TestCase):
                     "mode": "player",
                     "externalLyrics": False,
                     "lyricsSource": "genius",
+                    "fontFamily": "serif",
+                    "fontScale": 1.2,
                 }
                 with self.post("/api/config", saved) as response:
                     stored = json.load(response)["config"]
                 self.assertEqual(stored["mode"], "player")
                 self.assertFalse(stored["externalLyrics"])
                 self.assertEqual(stored["lyricsSource"], "genius")
+                self.assertEqual(stored["fontFamily"], "serif")
+                self.assertEqual(stored["fontScale"], 1.2)
                 with self.post(
                     "/api/config", {"lyricsSource": "not-a-source"}
                 ) as response:
@@ -565,6 +569,23 @@ class BridgeServerTests(unittest.TestCase):
             "progress_ms": 0,
             "lyrics": {"status": "not_started", "synced": False, "lines": []},
         }
+
+    def test_transliterate_endpoint(self):
+        with mock.patch.object(
+            server.translate, "romanize_lines", return_value=["Kimi no namae"]
+        ) as romanize:
+            with self.post(
+                "/api/transliterate", {"lines": ["君の名前"]}
+            ) as response:
+                body = json.load(response)
+            self.assertTrue(body["available"])
+            self.assertEqual(body["target"], "romaji")
+            self.assertEqual(body["lines"], ["Kimi no namae"])
+            romanize.assert_called_once_with(["君の名前"])
+        with self.assertRaises(HTTPError) as raised:
+            self.post("/api/transliterate", {"lines": []})
+        self.assertEqual(raised.exception.code, 400)
+        raised.exception.close()
 
     def test_player_commands_are_delivered_once_to_the_plugin(self):
         with self.post("/api/command", {"action": "play"}) as response:

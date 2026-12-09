@@ -58,6 +58,8 @@ const lyricSource = $("#lyric-source");
 const lyricsMatchButton = $("#lyrics-match");
 const lyricsTranslate = $("#lyrics-translate");
 const playerLyricsTranslate = $("#player-lyrics-translate");
+const lyricsRomaji = $("#lyrics-romaji");
+const playerLyricsRomaji = $("#player-lyrics-romaji");
 const playerEngine = $("#player-engine");
 const bilingualPanel = $("#bilingual-panel");
 const bilingualLines = $("#bilingual-lines");
@@ -95,6 +97,22 @@ const showLyrics = $("#show-lyrics");
 const externalLyrics = $("#external-lyrics");
 const lyricsSource = $("#lyrics-source");
 const translateTarget = $("#translate-target");
+const fontFamily = $("#font-family");
+const fontScale = $("#font-scale");
+const fontScaleOut = $("#font-scale-out");
+
+const FONT_STACKS = {
+  inter:
+    'Inter, "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif',
+  system:
+    'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif',
+  humanist:
+    '"Atkinson Hyperlegible", "Segoe UI", "Trebuchet MS", system-ui, sans-serif',
+  rounded: '"Nunito", "Quicksand", "Segoe UI", system-ui, sans-serif',
+  serif: 'Georgia, "Iowan Old Style", "Times New Roman", serif',
+  mono:
+    '"JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace',
+};
 
 const LYRICS_SOURCE_LABELS = {
   spotatui: "SPOTATUI",
@@ -130,7 +148,7 @@ const TRANSLATE_NAMES = {
 };
 
 const STORAGE_KEY = "spotatui-visualizer:config";
-const BUILD = "0.15.0 · mapa musical interactivo";
+const BUILD = "0.17.0 · romaji, tipografía adaptable y calendario";
 const TOKEN = document.querySelector('meta[name="viz-token"]')?.content || "";
 
 /** Every API call carries the local token; without it the server answers 401. */
@@ -185,6 +203,8 @@ const DEFAULT_CONFIG = {
   externalLyrics: true,
   lyricsSource: "auto",
   translateTarget: "es",
+  fontFamily: "inter",
+  fontScale: 1,
 };
 
 function loadConfig() {
@@ -224,6 +244,10 @@ function loadConfig() {
       translateTarget: TRANSLATE_LABELS[stored.translateTarget]
         ? stored.translateTarget
         : "es",
+      fontFamily: FONT_STACKS[stored.fontFamily] ? stored.fontFamily : "inter",
+      fontScale: Number.isFinite(Number(stored.fontScale))
+        ? Math.min(1.4, Math.max(0.8, Number(stored.fontScale)))
+        : 1,
       offsets,
     };
   } catch {
@@ -600,6 +624,11 @@ let translatedLyrics = null;
 let translationBusy = false;
 const translationCache = new Map();
 const translationPending = new Map();
+let showRomanization = false;
+let romanizedLyrics = null;
+let romanizationBusy = false;
+const romanizationCache = new Map();
+const romanizationPending = new Map();
 let bilingualSignature = "";
 let bilingualActive = -1;
 let bilingualBusy = false;
@@ -624,6 +653,9 @@ function clearLyricsFallback() {
   showTranslation = false;
   translatedLyrics = null;
   translationBusy = false;
+  showRomanization = false;
+  romanizedLyrics = null;
+  romanizationBusy = false;
   bilingualRequestKey = "";
   bilingualSignature = "";
   bilingualActive = -1;
@@ -632,6 +664,8 @@ function clearLyricsFallback() {
   bilingualMatch.hidden = true;
   lyricsTranslate.hidden = true;
   playerLyricsTranslate.hidden = true;
+  lyricsRomaji.hidden = true;
+  playerLyricsRomaji.hidden = true;
 }
 
 /** Plugin lyrics win; the server fallback only fills gaps. */
@@ -752,8 +786,15 @@ function renderCurrentLyrics() {
     showTranslation = false;
     translatedLyrics = null;
   }
-  const displayed =
-    showTranslation && translatedLyrics ? translatedLyrics.data : base;
+  if (showRomanization && romanizedLyrics?.baseKey !== key) {
+    showRomanization = false;
+    romanizedLyrics = null;
+  }
+  const displayed = showTranslation && translatedLyrics
+    ? translatedLyrics.data
+    : showRomanization && romanizedLyrics
+      ? romanizedLyrics.data
+      : base;
   renderLyrics(displayed);
   renderPlayer({ state: { ...snapshot, lyrics: displayed }, player: playerData });
 }
@@ -811,6 +852,8 @@ async function toggleTranslation() {
   if (lines.length === 0) return;
   const target = config.translateTarget;
   const key = lyricsBaseKey(base, snapshot.track);
+  showRomanization = false;
+  romanizedLyrics = null;
 
   translationBusy = true;
   syncTranslateButtons(base);
@@ -820,6 +863,80 @@ async function toggleTranslation() {
     showTranslation = true;
   }
   translationBusy = false;
+  renderCurrentLyrics();
+}
+
+function syncRomajiButtons(lyrics) {
+  const hasLines = (lyrics?.lines || []).length > 0;
+  const active = Boolean(showRomanization && romanizedLyrics);
+  for (const button of [lyricsRomaji, playerLyricsRomaji]) {
+    button.hidden = !hasLines;
+    button.disabled = romanizationBusy;
+    button.textContent = romanizationBusy ? "…" : active ? "Original" : "Romaji";
+    button.setAttribute("aria-pressed", String(active));
+    button.title = active
+      ? "Mostrar la letra original"
+      : "Transliterar la letra a caracteres latinos";
+  }
+}
+
+async function fetchRomanization(base) {
+  if (!snapshot || !Array.isArray(base?.lines) || base.lines.length === 0) {
+    return null;
+  }
+  const key = lyricsBaseKey(base, snapshot.track);
+  const cacheKey = `${key}|romaji`;
+  if (romanizationCache.has(cacheKey)) return romanizationCache.get(cacheKey);
+  if (romanizationPending.has(cacheKey)) return romanizationPending.get(cacheKey);
+  const pending = (async () => {
+    try {
+      const response = await api("/api/transliterate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lines: base.lines.map((line) => line.text || "") }),
+      });
+      if (!response.ok) return null;
+      const data = await response.json();
+      if (!data.available || !Array.isArray(data.lines)) return null;
+      const romanized = base.lines.map((line, index) => {
+        const { words, ...rest } = line;
+        return { ...rest, text: data.lines[index] ?? line.text ?? "" };
+      });
+      const payload = { ...base, lines: romanized, romanized: true };
+      romanizationCache.set(cacheKey, payload);
+      return payload;
+    } catch {
+      return null;
+    }
+  })();
+  romanizationPending.set(cacheKey, pending);
+  try {
+    return await pending;
+  } finally {
+    romanizationPending.delete(cacheKey);
+  }
+}
+
+async function toggleRomanization() {
+  if (!snapshot || romanizationBusy) return;
+  if (showRomanization) {
+    showRomanization = false;
+    renderCurrentLyrics();
+    return;
+  }
+  const base = pickLyrics(snapshot);
+  if (!Array.isArray(base.lines) || base.lines.length === 0) return;
+  const key = lyricsBaseKey(base, snapshot.track);
+  showTranslation = false;
+  translatedLyrics = null;
+  romanizationBusy = true;
+  syncRomajiButtons(base);
+  const payload = await fetchRomanization(base);
+  if (payload) {
+    romanizedLyrics = { baseKey: key, data: payload };
+    showRomanization = true;
+  }
+  romanizationBusy = false;
   renderCurrentLyrics();
 }
 
@@ -979,6 +1096,7 @@ function syncLyricsMatchButton(lyrics) {
 function renderLyrics(lyrics) {
   syncLyricsMatchButton(lyrics);
   syncTranslateButtons(lyrics);
+  syncRomajiButtons(lyrics);
   const lines = Array.isArray(lyrics?.lines) ? lyrics.lines : [];
   const signature = `${trackKey}:${lyrics?.status}:${fallbackPending}:${JSON.stringify(lines)}`;
   if (signature === lyricSignature) return;
@@ -1004,7 +1122,9 @@ function renderLyrics(lyrics) {
   const sourceLabel = LYRICS_SOURCE_LABELS[source] || "";
   const translatedSuffix = lyrics?.translated
     ? ` · ${String(lyrics.target || "").toUpperCase()}`
-    : "";
+    : lyrics?.romanized
+      ? " · ROMAJI"
+      : "";
   lyricSource.textContent = sourceLabel
     ? `· ${sourceLabel}${translatedSuffix}`
     : "";
@@ -1197,6 +1317,8 @@ let graphDragging = null;
 let graphPanning = null;
 let graphPointerStart = null;
 let graphMoved = false;
+let uiFontFamily = "Inter, system-ui, sans-serif";
+let uiFontSize = 16;
 let graphColors = {
   artist: "#56e39a",
   album: "#9df4bd",
@@ -1324,6 +1446,50 @@ function statsListCard(label, items, format, artwork) {
   return card;
 }
 
+function statsHeatmapCard(heatmap) {
+  const card = document.createElement("article");
+  card.className = "stats-card stats-heatmap";
+  const title = document.createElement("span");
+  title.className = "stats-label";
+  title.textContent = "Calendario · último año";
+  card.append(title);
+  const days = Array.isArray(heatmap?.days) ? heatmap.days : [];
+  if (days.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "stats-empty";
+    empty.textContent = "Sin días con escucha todavía";
+    card.append(empty);
+    return card;
+  }
+  const grid = document.createElement("div");
+  grid.className = "stats-heatmap-grid";
+  const first = new Date(`${days[0].date}T00:00:00`);
+  for (let index = 0; index < first.getDay(); index += 1) {
+    const blank = document.createElement("span");
+    blank.className = "stats-heatmap-blank";
+    grid.append(blank);
+  }
+  const max = Math.max(1, Number(heatmap.max_ms) || 1);
+  for (const day of days) {
+    const level = day.ms > 0 ? Math.max(1, Math.min(4, Math.ceil((day.ms / max) * 4))) : 0;
+    const cell = document.createElement("span");
+    cell.className = "stats-heatmap-cell";
+    cell.style.background =
+      level === 0
+        ? "rgb(255 255 255 / 5%)"
+        : `color-mix(in srgb, var(--accent) ${12 + level * 18}%, transparent)`;
+    cell.title = `${day.date} · ${formatDuration(day.ms)} · ${day.plays} escuchas`;
+    cell.setAttribute("aria-label", cell.title);
+    grid.append(cell);
+  }
+  card.append(grid);
+  const legend = document.createElement("span");
+  legend.className = "stats-heatmap-legend";
+  legend.textContent = "Cada columna es una semana; más color = más tiempo";
+  card.append(legend);
+  return card;
+}
+
 function statsHoursCard(hours) {
   const card = document.createElement("article");
   card.className = "stats-card stats-hours";
@@ -1369,6 +1535,7 @@ function renderStats(data) {
       `${summary.day_streak ?? 0} días`,
       `máximo ${summary.max_streak ?? 0}`,
     ),
+    statsHeatmapCard(data?.heatmap),
     statsListCard(
       "Top artistas",
       (summary.top_artists || []).slice(0, 5),
@@ -1770,7 +1937,7 @@ function drawTasteMap(entry) {
     context.stroke();
     context.globalAlpha = 1;
     context.fillStyle = "#c7d0d8";
-    context.font = "600 10px system-ui, sans-serif";
+    context.font = `600 ${Math.max(9, uiFontSize * 0.62)}px ${uiFontFamily}`;
     context.textAlign = "center";
     const label = node.name.length > 18 ? `${node.name.slice(0, 17)}…` : node.name;
     context.fillText(label, node.x, node.y - size - 5);
@@ -2482,7 +2649,7 @@ function graphDraw() {
     if (scale > 0.58 && showLabel) {
       context.globalAlpha = dim ? 0.24 : 0.92;
       context.fillStyle = "#e7edf3";
-      context.font = `600 ${11 / scale}px Inter, system-ui, sans-serif`;
+      context.font = `600 ${(uiFontSize * 0.68) / scale}px ${uiFontFamily}`;
       context.textAlign = "center";
       const label = node.label.length > 20 ? `${node.label.slice(0, 19)}…` : node.label;
       context.fillText(label, node.x, node.y - node.radius - 5 / scale);
@@ -2792,7 +2959,9 @@ function renderPlayerLyrics(state) {
   const sourceLabel = LYRICS_SOURCE_LABELS[source] || "";
   const translatedSuffix = lyrics.translated
     ? ` · ${String(lyrics.target || "").toUpperCase()}`
-    : "";
+    : lyrics.romanized
+      ? " · ROMAJI"
+      : "";
   playerLyricsSource.textContent = sourceLabel
     ? `${sourceLabel}${translatedSuffix} · ${
         synced ? "SINCRONIZADA" : canHighlight ? "CON TIEMPOS" : "SIN TIEMPOS"
@@ -3057,8 +3226,16 @@ function render(data) {
     showTranslation = false;
     translatedLyrics = null;
   }
+  if (showRomanization && romanizedLyrics?.baseKey !== baseKey) {
+    showRomanization = false;
+    romanizedLyrics = null;
+  }
   const lyrics =
-    showTranslation && translatedLyrics ? translatedLyrics.data : baseLyrics;
+    showTranslation && translatedLyrics
+      ? translatedLyrics.data
+      : showRomanization && romanizedLyrics
+        ? romanizedLyrics.data
+        : baseLyrics;
   renderLyrics(lyrics);
   playerData = data.player || playerData;
   renderPlayer({ ...data, state: { ...state, lyrics } });
@@ -3367,6 +3544,19 @@ function applyConfig() {
   lyricsSource.disabled = !config.externalLyrics;
   translateTarget.value = config.translateTarget;
   bilingualTargetSelect.value = config.translateTarget;
+  fontFamily.value = config.fontFamily;
+  fontScale.value = String(Math.round(config.fontScale * 100));
+  fontScaleOut.textContent = `${Math.round(config.fontScale * 100)}%`;
+  document.documentElement.style.setProperty(
+    "--font-family",
+    FONT_STACKS[config.fontFamily] || FONT_STACKS.inter,
+  );
+  document.documentElement.style.setProperty("--font-scale", String(config.fontScale));
+  window.requestAnimationFrame(() => {
+    const computed = getComputedStyle(document.documentElement);
+    uiFontFamily = computed.fontFamily || uiFontFamily;
+    uiFontSize = Number.parseFloat(computed.fontSize) || 16;
+  });
   const inBilingual = config.mode === "bilingual";
   bilingualPanel.hidden = !inBilingual;
   if (inBilingual) renderBilingual();
@@ -3483,6 +3673,17 @@ function refreshLyricsSettings() {
 
 externalLyrics.addEventListener("change", refreshLyricsSettings);
 lyricsSource.addEventListener("change", refreshLyricsSettings);
+fontFamily.addEventListener("change", () => {
+  config.fontFamily = fontFamily.value;
+  saveConfig();
+  applyConfig();
+});
+fontScale.addEventListener("input", () => {
+  config.fontScale = Math.max(0.8, Math.min(1.4, Number(fontScale.value) / 100));
+  fontScaleOut.textContent = `${fontScale.value}%`;
+  document.documentElement.style.setProperty("--font-scale", String(config.fontScale));
+  saveConfig();
+});
 translateTarget.addEventListener("change", () => {
   config.translateTarget = translateTarget.value;
   showTranslation = false;
@@ -3502,6 +3703,8 @@ function cycleLyricsMatch() {
   lyricsMatchIndex = (lyricsMatchIndex + 1) % matches.length;
   showTranslation = false;
   translatedLyrics = null;
+  showRomanization = false;
+  romanizedLyrics = null;
   if (snapshot) requestFallbackLyrics(snapshot, true);
 }
 
@@ -3510,6 +3713,8 @@ playerLyricsMatch.addEventListener("click", cycleLyricsMatch);
 bilingualMatch.addEventListener("click", cycleLyricsMatch);
 lyricsTranslate.addEventListener("click", toggleTranslation);
 playerLyricsTranslate.addEventListener("click", toggleTranslation);
+lyricsRomaji.addEventListener("click", toggleRomanization);
+playerLyricsRomaji.addEventListener("click", toggleRomanization);
 
 bilingualTargetSelect.addEventListener("change", () => {
   config.translateTarget = bilingualTargetSelect.value;
