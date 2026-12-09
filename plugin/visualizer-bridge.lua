@@ -338,7 +338,7 @@ publish_player = function()
     )
   end
 
-  local pending = 3
+  local pending = 2
   local function done()
     pending = pending - 1
     if pending == 0 then finish() end
@@ -366,11 +366,13 @@ publish_player = function()
     done()
   end)
 
+  -- Devices are fetched in parallel but never block the queue: if they arrive
+  -- late, the player payload is published again with the list attached.
   spotatui.get_devices(function(devices, err)
     if not err and type(devices) == "table" then
       payload.devices = devices
+      if pending == 0 then finish() end
     end
-    done()
   end)
 end
 
